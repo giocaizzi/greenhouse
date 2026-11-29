@@ -36,7 +36,7 @@ from typer.testing import CliRunner
 from cli.tui_fixtures import seed_greenhouse, tui_client_factory, writes
 from golden import FROZEN_INSTANT
 from greenhouse_cli import tui as tui_pkg
-from greenhouse_cli.client import IrrigationClient
+from greenhouse_cli.client import IrrigationClient, ServerError
 from greenhouse_cli.main import app as cli_app
 from greenhouse_cli.tui import formatting as fmt
 from greenhouse_cli.tui import render, resources
@@ -908,31 +908,31 @@ class TestForms:
         _run(scenario())
 
 
+def _open_cluster(
+    http: TestClient, cluster_id: int, body: ClusterBody, tab: str | None = None, log: list[RequestLog] | None = None
+) -> None:
+    """Run ``body`` against the open cluster screen (optionally on ``tab``), recording requests in ``log``."""
+
+    async def scenario() -> None:
+        tui = _app(http, log)
+        async with tui.run_test(size=SIZE) as pilot:
+            await _settle(pilot, tui)
+            await tui.push_screen(ClusterScreen(cluster_id))
+            await _settle(pilot, tui)
+            if tab:
+                tui.screen.query_one("TabbedContent", TabbedContent).active = tab
+                await _settle(pilot, tui)
+            screen = tui.screen
+            assert isinstance(screen, ClusterScreen), screen
+            await body(pilot, tui, screen)
+
+    _run(scenario())
+
+
 class TestClusterCrud:
     """Create / edit / delete flows on the cluster screen, checked against the server state."""
 
-    def _open(
-        self,
-        http: TestClient,
-        cluster_id: int,
-        body: ClusterBody,
-        tab: str | None = None,
-        log: list[RequestLog] | None = None,
-    ) -> None:
-        async def scenario() -> None:
-            tui = _app(http, log)
-            async with tui.run_test(size=SIZE) as pilot:
-                await _settle(pilot, tui)
-                await tui.push_screen(ClusterScreen(cluster_id))
-                await _settle(pilot, tui)
-                if tab:
-                    tui.screen.query_one("TabbedContent", TabbedContent).active = tab
-                    await _settle(pilot, tui)
-                screen = tui.screen
-                assert isinstance(screen, ClusterScreen), screen
-                await body(pilot, tui, screen)
-
-        _run(scenario())
+    _open = staticmethod(_open_cluster)
 
     def test_create_cluster_from_dashboard(self, greenhouse: tuple[TestClient, FakeDeviceWiring]) -> None:
         """The dashboard's new-cluster form creates the cluster on the server."""
@@ -1347,6 +1347,50 @@ class TestClusterCrud:
             assert "Overlay" in _text(screen.query_one("#chart-hint", Static))
 
         self._open(http, 1, body, tab="tab-charts")
+
+
+class TestArchiveAndMoveEdges:
+    """Error and edge paths of the archive screen and the move dialogs."""
+
+    _open = staticmethod(_open_cluster)
+
+    def test_move_plant_without_another_cluster_warns(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With no other cluster there is nowhere to move a plant: a warning, no form."""
+        http, _ = greenhouse
+        for cluster_id in (BALCONY_CLUSTER_ID, DESK_CLUSTER_ID):
+            assert http.delete(f"/api/v1/clusters/{cluster_id}").status_code == HTTPStatus.OK
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            toasts = _record_toasts(tui, monkeypatch)
+            await pilot.press("M")
+            await _settle(pilot, tui)
+            assert tui.screen is screen
+            assert toasts == [("warning", "No other cluster to move to.")]
+
+        self._open(http, 1, body, tab="tab-plants")
+
+    def test_archive_load_failure_is_toasted_and_keeps_the_screen(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A failed archive read raises an error toast and leaves the screen as it was."""
+        http, _ = greenhouse
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, _screen: ClusterScreen) -> None:
+            archive = await _open_archive(pilot, tui)
+            toasts = _record_toasts(tui, monkeypatch)
+
+            def boom(*_args: object, **_kwargs: object) -> Never:
+                raise ServerError(HTTPStatus.SERVICE_UNAVAILABLE, "server down")
+
+            monkeypatch.setattr(IrrigationClient, "list_plants", boom)
+            archive.reload()
+            await _settle(pilot, tui)
+            assert tui.screen is archive
+            assert [sev for sev, _ in toasts] == ["error"]
+
+        self._open(http, 1, body)
 
 
 async def _edit_preferences_and_global_config(pilot: Pilot[None], tui: GreenhouseApp, http: TestClient) -> None:
