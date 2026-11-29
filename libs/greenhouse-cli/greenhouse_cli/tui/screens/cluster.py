@@ -1,8 +1,9 @@
 """Cluster detail: plants garden, decision trail, charts, CRUD tables and actions.
 
 Keys are contextual on the active tab: ``n`` adds, ``u`` edits the selected
-row and ``delete`` removes it (plants, sensors, windows; on Overview they act
-on the irrigator; on Config ``u`` edits the cluster's irrigation config).
+row and ``delete`` removes it (plants and sensors are archived; on Overview they act
+on the irrigator; on Config ``u`` edits the cluster's irrigation config). ``M`` moves a
+plant or sensor, ``A`` opens the archive.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ from greenhouse_cli.constants import ALL_WEEKDAYS, CHART_RANGE_HOURS, DEFAULT_CH
 from greenhouse_cli.tui import formatting as fmt
 from greenhouse_cli.tui import render, resources
 from greenhouse_cli.tui.model import ClusterSummary, summarize
+from greenhouse_cli.tui.screens import moves
+from greenhouse_cli.tui.screens.archive import ArchiveScreen
 from greenhouse_cli.tui.screens.base import DataScreen
 from greenhouse_cli.tui.screens.forms import Field
 from greenhouse_cli.tui.screens.modals import ConfirmScreen, IrrigateScreen, WaterNowScreen
@@ -35,7 +38,7 @@ METRIC_ORDER = ["soil_moisture", "temperature", "env_humidity", "light", "overla
 STATS_DAYS = 7
 
 
-class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 18 action_*/on_* handlers are pinned to this class (surface.json: bases + own handlers), plus compose/load/__init__
+class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 19 action_*/on_* handlers are pinned to this class (surface.json: bases + own handlers), plus compose/load/__init__
     """Everything about one cluster, in tabs."""
 
     AUTO_REFRESH = True
@@ -52,7 +55,8 @@ class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 18 action_*/on_* handl
         Binding("[", "range(-1)", "Range -", show=False),
         Binding("]", "range(1)", "Range +", show=False),
         Binding("L", "log_manual", "Log manual", show=False),
-        Binding("M", "move_plant", "Move plant", show=False),
+        Binding("M", "move", "Move", show=False),
+        Binding("A", "archive", "Archived", show=False),
         Binding("P", "plant_sync", "Plant-DB sync", show=False),
         Binding("e", "edit_cluster", "Edit cluster", show=False),
         Binding("D", "delete_cluster", "Delete cluster", show=False),
@@ -105,14 +109,14 @@ class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 18 action_*/on_* handl
         """The Plants and Sensors tabs: their tables (plus the per-plant chart)."""
         with TabPane("Plants", id="tab-plants"), Vertical():
             yield Static(
-                "[dim]n add · u edit · del delete · M move to cluster · P refresh care data from plant DB · "
+                "[dim]n add · u edit · del archive · M move · A archived · P refresh care data from plant DB · "
                 "m health ↔ moisture chart[/dim]",
                 classes="hint",
             )
             yield DataTable(id="plants-table", cursor_type="row", zebra_stripes=True)
             yield MetricChart(id="plant-chart")
         with TabPane("Sensors", id="tab-sensors"), Vertical():
-            yield Static("[dim]n add · u edit · del delete[/dim]", classes="hint")
+            yield Static("[dim]n add · u edit · del archive · M move (dated) · A archived[/dim]", classes="hint")
             yield DataTable(id="sensors-table", cursor_type="row", zebra_stripes=True)
 
     def _insights_pane(self) -> ComposeResult:
@@ -594,27 +598,27 @@ class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 18 action_*/on_* handl
         handler()
 
     def _delete_plant(self) -> None:
-        """Delete the plant under the cursor after confirmation."""
+        """Archive the plant under the cursor after confirmation."""
         cid = self.cluster_id
         plant = self._selected("#plants-table", self.status.get("plants", []))
         if plant:
             self.confirm_then(
-                f"Delete plant [b]{plant['species']}[/b]?",
+                f"Archive plant [b]{plant['species']}[/b]? Restore it from Archived (A).",
                 lambda c: c.delete_plant(cid, plant["id"]),
-                "Plant deleted",
-                "Delete",
+                "Plant archived",
+                "Archive",
             )
 
     def _delete_sensor(self) -> None:
-        """Delete the sensor under the cursor after confirmation (its readings stay)."""
+        """Archive the sensor under the cursor after confirmation (its readings stay)."""
         cid = self.cluster_id
         sensor = self._selected("#sensors-table", self.detail.get("sensors", []))
         if sensor:
             self.confirm_then(
-                f"Delete sensor [b]{sensor['name']}[/b]? Its readings are kept.",
+                f"Archive sensor [b]{sensor['name']}[/b]? Its readings are kept. Restore it from Archived (A).",
                 lambda c: c.delete_sensor(cid, sensor["id"]),
-                "Sensor deleted",
-                "Delete",
+                "Sensor archived",
+                "Archive",
             )
 
     def _delete_window(self) -> None:
@@ -649,28 +653,24 @@ class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 18 action_*/on_* handl
             self.notify("Select a row first.", severity="warning")
         return row
 
-    def action_move_plant(self) -> None:
-        """Move the selected plant to another cluster."""
-        plant = self._selected("#plants-table", self.status.get("plants", []))
-        if not plant:
-            return
-        self.run_worker(self._move_plant(plant), group="act")
+    def action_move(self) -> None:
+        """Move the selected plant to another cluster (Plants) or the selected sensor to a plant (Sensors)."""
+        tab = self.active_tab
+        plants = self.status.get("plants", [])
+        if tab == "tab-plants":
+            plant = self._selected("#plants-table", plants)
+            if plant:
+                self.run_worker(moves.move_plant(self, plant), group="act")
+        elif tab == "tab-sensors":
+            sensor = self._selected("#sensors-table", self.detail.get("sensors", []))
+            if sensor:
+                self.run_worker(moves.move_sensor(self, sensor, plants), group="act")
+        else:
+            self.notify("Nothing to move here — try the Plants or Sensors tab.")
 
-    async def _move_plant(self, plant: dict[str, Any]) -> None:
-        """Ask for a target among the other clusters, then move the plant there."""
-        clusters = await self.gh.api(lambda c: c.list_clusters())
-        others = [c for c in (clusters or {}).get("clusters", []) if c["id"] != self.cluster_id]
-        options = [(f"{c['name']} (#{c['id']})", c["id"]) for c in others]
-        if not options:
-            self.notify("No other cluster to move to.", severity="warning")
-            return
-        self.form_then(
-            f"Move {plant['species']}",
-            [Field("target_cluster_id", "Target cluster", "select", None, options, required=True)],
-            lambda v: lambda c: c.move_plant(plant["id"], v["target_cluster_id"]),
-            "Plant moved",
-            submit_label="Move",
-        )
+    def action_archive(self) -> None:
+        """Open the archived plants and sensors; the tables reload when it closes."""
+        self.app.push_screen(ArchiveScreen(self.cluster_id), lambda _: self.reload())
 
     def action_plant_sync(self) -> None:
         """Refresh this cluster's plant care data from the curated plant DB, after confirmation.

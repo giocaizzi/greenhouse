@@ -70,6 +70,7 @@ SCREEN_NAMES = [
     "system",
     "settings",
     *[f"cluster_1_{tab.removeprefix('tab-')}" for tab in CLUSTER_TABS],
+    "cluster_1_archive",
     "irrigate",
     "water_now",
     "cluster_2_overview",
@@ -151,7 +152,7 @@ async def _tour(http: TestClient, captures: Captures, mp: pytest.MonkeyPatch) ->
         await _tour_dashboard_dialogs(tourist)
         await _tour_search(tourist, gate)
         await _tour_top_level_screens(tourist)
-        await _tour_cluster_1(tourist)
+        await _tour_cluster_1(tourist, http)
         for cluster_id in (2, 3):
             await tui.push_screen(ClusterScreen(cluster_id))
             await settle(pilot, tui)
@@ -190,7 +191,7 @@ async def _tour_top_level_screens(t: _Tourist) -> None:
     await t.press("d")
 
 
-async def _tour_cluster_1(t: _Tourist) -> None:
+async def _tour_cluster_1(t: _Tourist, http: TestClient) -> None:
     pilot, tui = t.pilot, t.tui
     await tui.push_screen(ClusterScreen(1))
     await settle(pilot, tui)
@@ -204,6 +205,10 @@ async def _tour_cluster_1(t: _Tourist) -> None:
         await t.press(key)
         t.snap(name)
         await t.press("escape")
+    http.delete("/api/v1/clusters/1/sensors/2")  # archive one probe so the archive screen is populated
+    await t.press("A")
+    t.snap("cluster_1_archive")
+    await t.press("escape")
     tui.pop_screen()
     await settle(pilot, tui)
 

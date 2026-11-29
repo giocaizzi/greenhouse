@@ -7,8 +7,10 @@
   mutating HTTP requests (method, path, JSON body) plus the toasts raised.
   This pins the CURRENT behavior, including the keys that bypass
   ``ConfirmScreen``: ``i`` / ``w`` open their own dialogs; ``S`` sync, ``P``
-  plant sync, ``H`` snapshot, alert ``k`` / ``v`` / ``y`` and scheduler resume
-  (``p`` while paused) run with no dialog at all.
+  plant sync, ``H`` snapshot, alert ``k`` / ``v`` / ``y``, scheduler resume
+  (``p`` while paused) and ``R`` restore on the archive screen run with no
+  dialog at all; ``del`` on the archive screen (purge) asks through
+  ``ConfirmScreen``, and ``M`` on the Sensors tab opens a dated-move form.
 G13 / G14 / 401 live in ``test_contract_tui_runtime.py``.
 
 Clock frozen before seeding, ``TZ=UTC``, offline weather, animations off.
@@ -26,6 +28,7 @@ from textual.widgets import TabbedContent
 from cli.test_contract_tui import make_seeded_app, make_tui, settle_fast
 from cli.tui_fixtures import writes
 from golden import assert_golden_json
+from greenhouse_cli.tui.screens.archive import ArchiveScreen
 from greenhouse_cli.tui.screens.cluster import ClusterScreen
 from greenhouse_cli.tui.screens.dashboard import DashboardScreen
 from greenhouse_cli.tui.screens.forms import FormScreen
@@ -109,7 +112,7 @@ class _Recorder:
     def __init__(
         self, pilot: Pilot[None], tui: GreenhouseApp, log: list[RequestLog], label: str, mp: pytest.MonkeyPatch
     ) -> None:
-        self.pilot, self.tui, self.log, self.label = pilot, tui, log, label
+        self.pilot, self.tui, self.log, self.label, self.mp = pilot, tui, log, label, mp
         self.toasts = _record_toasts(tui, mp)
         self.rows: list[Row] = []
 
@@ -185,11 +188,12 @@ async def _cluster(http: TestClient, rows: list[Row], mp: pytest.MonkeyPatch) ->
         await _cluster_overview_keys(rec)
         await _cluster_plant_keys(rec)
         await _cluster_sensor_keys(rec)
+        archive_rows = await _cluster_archive_keys(rec)
         await _cluster_window_keys(rec)
         await _cluster_chart_and_config_tab_keys(rec)
         await _cluster_detach_and_delete(rec)
         assert isinstance(tui.screen, DashboardScreen)
-        rows += rec.rows
+        rows += rec.rows + archive_rows
 
 
 async def _cluster_overview_keys(rec: _Recorder) -> None:
@@ -219,6 +223,22 @@ async def _cluster_sensor_keys(rec: _Recorder) -> None:
     )
     await rec.key("u")
     await rec.key("delete")
+    await rec.key("M", fill={"plant_id": 6, "effective_at": "2026-04-15 09:00"})
+
+
+async def _cluster_archive_keys(rec: _Recorder) -> list[Row]:
+    """The archive screen, pushed directly (the recorder takes any new top screen for a dialog)."""
+    tui = rec.tui
+    await tui.push_screen(ArchiveScreen(1))
+    await settle_fast(rec.pilot, tui)
+    archive = _Recorder(rec.pilot, tui, rec.log, "archive", rec.mp)
+    await archive.key("R", note="restores the plant under the cursor: no dialog; its sensors stay unlinked")
+    await archive.key("delete", note="purges the sensor under the cursor after the Purge confirmation")
+    await archive.key("R", note="empty table: no selection")
+    await archive.key("delete", note="empty table: no selection")
+    tui.pop_screen()
+    await settle_fast(rec.pilot, tui)
+    return archive.rows
 
 
 async def _cluster_window_keys(rec: _Recorder) -> None:
@@ -236,6 +256,7 @@ async def _cluster_chart_and_config_tab_keys(rec: _Recorder) -> None:
         for key in ("n", "u", "delete"):
             await rec.key(key)
     await rec.tab("tab-charts")
+    await rec.key("M", note="nothing to move outside the Plants and Sensors tabs")
     for key in ("m", "]", "["):
         await rec.key(key)
     await rec.tab("tab-config")

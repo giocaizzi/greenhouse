@@ -1,0 +1,40 @@
+ ⭘                                          greenhouse — http://testserver                                     10:00:00
+ R restore · del purge for good (asks first) · esc back
+ Kind    ID  Name               Plant                 Archived
+ sensor  2   Nephrolepis probe  Nephrolepis exaltata  0s ago
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ esc Back  R Restore  del Purge  d Dashboard  a Alerts  l Activity  s System  o Settings  / Search  r Refres▏^p palette
