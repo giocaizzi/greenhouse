@@ -172,13 +172,13 @@ def _make_stubbed_app(*, bypass_auth: bool, **settings_override: object) -> tupl
     without going through real login. The auth routes themselves still work
     (the bootstrap admin exists), so /auth/login + /auth/me round-trips are
     real in either mode.
+
+    The default database is one in-memory SQLite connection (``StaticPool``)
+    that every session shares, so it cannot isolate sessions on different
+    threads. A test whose code under test opens a session on its own thread
+    overrides ``db_url`` with a SQLite file: each session then gets its own
+    connection, as on the real server.
     """
-    engine = create_engine(
-        "sqlite://",
-        echo=False,
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
     base: dict[str, object] = {
         "db_url": "sqlite://",
         "enable_scheduler": False,
@@ -188,6 +188,11 @@ def _make_stubbed_app(*, bypass_auth: bool, **settings_override: object) -> tupl
         "auth_admin_password": TEST_ADMIN_PASSWORD,
     }
     base.update(settings_override)
+    db_url = str(base["db_url"])
+    if db_url == "sqlite://":
+        engine = create_engine(db_url, echo=False, connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    else:
+        engine = create_engine(db_url, echo=False)
     application = create_app(Settings(**base), engine=engine)
 
     wiring = FakeDeviceWiring()

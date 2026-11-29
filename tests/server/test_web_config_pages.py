@@ -130,3 +130,50 @@ def test_config_form_names_inherited_null(client: TestClient) -> None:
     html = client.get("/clusters/1").text
     assert 'id="cfg-quiet_start_hour"' in html
     assert html.count('placeholder="inherit (off)"') == len(("quiet_start_hour", "quiet_end_hour"))
+
+
+def _cluster_caps(client: TestClient) -> tuple[int | None, int | None]:
+    declared = client.get("/api/v1/clusters/1/config").json()
+    return declared["daily_cap_minutes"], declared["max_events_per_day"]
+
+
+def test_save_config_caps(seeded_client: TestClient) -> None:
+    """Both caps persist as cluster-level overrides and the form renders them back."""
+    resp = seeded_client.post(
+        "/clusters/1/config",
+        data={"daily_cap_minutes": "30", "max_events_per_day": "3"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == HTTPStatus.SEE_OTHER
+    assert _cluster_caps(seeded_client) == (30, 3)
+    html = seeded_client.get("/clusters/1").text
+    assert 'name="daily_cap_minutes"' in html
+    assert 'value="30"' in html
+    assert 'value="3"' in html
+
+
+def test_save_config_blank_caps_inherit(seeded_client: TestClient) -> None:
+    """A blank cap clears the override; the placeholder names an inherited null as 'no cap'."""
+    seeded_client.post("/clusters/1/config", data={"daily_cap_minutes": "30", "max_events_per_day": "3"})
+    seeded_client.post("/clusters/1/config", data={"daily_cap_minutes": "", "max_events_per_day": ""})
+    assert _cluster_caps(seeded_client) == (None, None)
+    assert "inherit (no cap)" in seeded_client.get("/clusters/1").text
+
+
+def test_save_config_omitted_caps_keep_value(seeded_client: TestClient) -> None:
+    """A post without the cap fields leaves stored caps unchanged."""
+    seeded_client.post("/clusters/1/config", data={"daily_cap_minutes": "30", "max_events_per_day": "3"})
+    resp = seeded_client.post("/clusters/1/config", data={"mode": "manual"}, follow_redirects=False)
+    assert resp.status_code == HTTPStatus.SEE_OTHER
+    assert _cluster_caps(seeded_client) == (30, 3)
+
+
+def test_save_config_invalid_caps_are_400(seeded_client: TestClient) -> None:
+    """A non-numeric or negative cap is a 400 with the same wording as the global form."""
+    bad = seeded_client.post("/clusters/1/config", data={"daily_cap_minutes": "abc"})
+    assert bad.status_code == HTTPStatus.BAD_REQUEST
+    assert "Invalid numeric value" in bad.text
+    neg = seeded_client.post("/clusters/1/config", data={"max_events_per_day": "-1"})
+    assert neg.status_code == HTTPStatus.BAD_REQUEST
+    assert "Value must be non-negative" in neg.text
+    assert _cluster_caps(seeded_client) == (None, None)
