@@ -1619,6 +1619,8 @@ def _paged_activity_handler(requests: list[dict[str, str]]) -> Callable[[httpx.R
     """Mock activity endpoint: a full first page with a cursor, then one older row; records each query."""
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/clusters":
+            return httpx.Response(200, json={"clusters": []})
         if request.url.path != "/api/v1/activity":
             return httpx.Response(200, json={})
         params = dict(request.url.params)
