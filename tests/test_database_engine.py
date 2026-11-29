@@ -13,10 +13,10 @@ import time
 from typing import TYPE_CHECKING
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 
 from greenhouse_core.constants import SQLITE_BUSY_TIMEOUT_MS
-from greenhouse_core.database import create_db_engine
+from greenhouse_core.database import _is_sqlite_file, create_db_engine
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -64,6 +64,11 @@ def test_an_in_memory_database_is_left_alone(url: str) -> None:
     with create_db_engine(url).connect() as conn:
         assert _pragma(conn, "journal_mode") == "memory"
         assert _pragma(conn, "synchronous") == SYNCHRONOUS_FULL
+
+
+def test_a_non_sqlite_url_is_not_a_sqlite_file() -> None:
+    """Only a SQLite URL can be a SQLite file: other backends never get the SQLite pragmas."""
+    assert _is_sqlite_file(make_url("postgresql://user@host/db")) is False
 
 
 def _hold_the_write_lock(engine: Engine, holding: threading.Event, release: threading.Event) -> None:
