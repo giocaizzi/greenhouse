@@ -187,12 +187,9 @@ class IK10PWAdapter(TuyaIrrigatorAdapter):
         try:
             status = self._gateway.run_local(irrigator, self.profile.protocol_version, lambda device: device.status())
         except Exception as exc:  # noqa: BLE001 — any local failure reads as offline, never raises to the monitor
-            return DeviceHealthState(
-                observed_at=now,
-                offline=True,
-                alarms=frozenset(),
-                raw={"error": f"local read failed: {exc}"},
-            )
+            return _offline(now, exc)
+        if isinstance(status, dict) and status.get("Error"):  # tinytuya returns 901/902/905/914, never raises
+            return _offline(now, status["Error"])
 
         dps = (status or {}).get("dps") or {}
         alarm_raw = dps.get(str(self.profile.dp("alarm")))
@@ -215,3 +212,10 @@ class IK10PWAdapter(TuyaIrrigatorAdapter):
 
 
 __all__ = ["IK10PW_ALARM_DP", "IK10PW_PROFILE", "IK10PWAdapter", "alarm_indicates_no_water"]
+
+
+def _offline(now: int, error: object) -> DeviceHealthState:
+    """The health state of a failed local read: offline, no alarms, the error kept for the watcher."""
+    return DeviceHealthState(
+        observed_at=now, offline=True, alarms=frozenset(), raw={"error": f"local read failed: {error}"}
+    )
