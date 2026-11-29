@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     import httpx
+    import httpx2
     from fastapi.testclient import TestClient
     from sqlalchemy.engine import Engine
 
@@ -225,7 +226,7 @@ class _SharedHttp:
     transport would break the next app a test starts on it, so ``close`` is a no-op.
     """
 
-    request: Callable[..., httpx.Response]  # set by ``tui_client_factory``; otherwise forwarded
+    request: Callable[..., httpx2.Response]  # set by ``tui_client_factory``; otherwise forwarded
 
     def __init__(self, http: TestClient) -> None:
         self._http = http
@@ -260,11 +261,11 @@ def tui_client_factory(
         shared = _SharedHttp(http)
         original = http.request  # every request (JSON and the CSV export) goes through http.request
 
-        def serialized(method: str, path: str, **kwargs: Unpack[RequestOptions]) -> httpx.Response:
+        def serialized(method: str, path: str, **kwargs: Unpack[RequestOptions]) -> httpx2.Response:
             if log is not None:
                 log.append((method, path, kwargs.get("json"), kwargs.get("params")))
             with lock:
-                response: httpx.Response = original(method, path, **kwargs)
+                response: httpx2.Response = original(method, path, **kwargs)
                 return response
 
         shared.request = serialized

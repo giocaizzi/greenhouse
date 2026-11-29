@@ -1,9 +1,9 @@
 """MCP tool annotations: a human title plus behaviour hints for every published tool.
 
-``fastapi-mcp`` 0.4 builds ``mcp.types.Tool`` objects with no ``title`` or
-``annotations``, so clients (claude.ai) treat every tool as a destructive write and
-cannot group or auto-approve the read-only ones. ``annotate_tools`` fills them in
-after ``FastApiMCP`` has derived the tools.
+FastMCP derives each tool from the OpenAPI document with no ``title`` or
+``annotations``, so clients (claude.ai) would treat every tool as a destructive write and
+could not group or auto-approve the read-only ones. ``annotate_tool`` is the
+``mcp_component_fn`` that fills them in as each tool is built.
 
 The hints follow the route's HTTP method (MCP spec 2025-11-25, tool annotations):
 ``GET`` is read-only, ``DELETE`` destructive, ``PUT`` an idempotent non-destructive
@@ -12,7 +12,9 @@ write, ``POST`` a non-destructive write. ``_DESTRUCTIVE_POSTS`` overrides the
 or stopping every irrigator at once.
 """
 
-from mcp.types import Tool, ToolAnnotations
+from fastmcp.server.providers.openapi import OpenAPIResource, OpenAPIResourceTemplate, OpenAPITool
+from fastmcp.utilities.openapi import HTTPRoute
+from mcp.types import ToolAnnotations
 
 # Every tool needs a title: a new route fails `tests/server/test_mcp.py` until it gets one.
 TOOL_TITLES: dict[str, str] = {
@@ -125,21 +127,21 @@ def tool_annotations(name: str, method: str) -> ToolAnnotations:
     title = TOOL_TITLES[name]
     match method.lower():
         case "get":
-            return ToolAnnotations(title=title, readOnlyHint=True)
+            return ToolAnnotations(title=title, read_only_hint=True)
         case "delete":
-            return ToolAnnotations(title=title, readOnlyHint=False, destructiveHint=True)
+            return ToolAnnotations(title=title, read_only_hint=False, destructive_hint=True)
         case "put":
-            return ToolAnnotations(title=title, readOnlyHint=False, destructiveHint=False, idempotentHint=True)
+            return ToolAnnotations(title=title, read_only_hint=False, destructive_hint=False, idempotent_hint=True)
         case _:
-            return ToolAnnotations(title=title, readOnlyHint=False, destructiveHint=name in _DESTRUCTIVE_POSTS)
+            return ToolAnnotations(title=title, read_only_hint=False, destructive_hint=name in _DESTRUCTIVE_POSTS)
 
 
-def annotate_tools(tools: list[Tool], operation_map: dict[str, dict[str, str]]) -> None:
-    """Set ``title`` and ``annotations`` on each tool in place (the list ``tools/list`` serves).
+def annotate_tool(route: HTTPRoute, component: OpenAPITool | OpenAPIResource | OpenAPIResourceTemplate) -> None:
+    """Set ``title`` and ``annotations`` on a tool as FastMCP builds it from ``route``.
 
-    Raises:
-        KeyError: a tool has no entry in ``TOOL_TITLES``.
+    FastMCP only logs an exception raised here, so a missing ``TOOL_TITLES`` entry is caught by
+    ``tests/server/test_mcp.py``, not at mount time.
     """
-    for tool in tools:
-        tool.annotations = tool_annotations(tool.name, operation_map[tool.name]["method"])
-        tool.title = tool.annotations.title
+    if isinstance(component, OpenAPITool):
+        component.annotations = tool_annotations(component.name, route.method)
+        component.title = component.annotations.title

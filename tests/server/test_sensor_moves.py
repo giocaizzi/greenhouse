@@ -22,7 +22,7 @@ from greenhouse_core.repository import IrrigationRepository
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    import httpx
+    import httpx2
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -71,11 +71,11 @@ def _seed(repo: IrrigationRepository, *readings: tuple[int, float]) -> None:
     repo.commit()
 
 
-def _move(client: TestClient, plant_id: int | None, effective_at: int | None = None) -> httpx.Response:
+def _move(client: TestClient, plant_id: int | None, effective_at: int | None = None) -> httpx2.Response:
     body: dict[str, int | None] = {"plant_id": plant_id}
     if effective_at is not None:
         body["effective_at"] = effective_at
-    resp: httpx.Response = client.post(MOVE_URL, json=body)
+    resp: httpx2.Response = client.post(MOVE_URL, json=body)
     return resp
 
 

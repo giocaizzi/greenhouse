@@ -11,7 +11,6 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from fastapi_mcp import AuthConfig, FastApiMCP
 from sqlalchemy.engine import Engine
 
 from greenhouse_core.database import create_db_engine, create_session_factory, init_db
@@ -21,7 +20,7 @@ from greenhouse_core.repository import IrrigationRepository
 from greenhouse_core.utils import set_display_timezone
 from greenhouse_server.auth import bootstrap_admin, is_mcp_token, require_user
 from greenhouse_server.config import Settings, ignored_legacy_env_names
-from greenhouse_server.mcp_annotations import annotate_tools
+from greenhouse_server.mcp_transport import build_mcp, handle_mcp_streamable_http
 from greenhouse_server.routes import (
     activity,
     alerts,
@@ -213,7 +212,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
 
     _include_api_routers(app)
     _mount_web(app)
-    _mount_mcp(app)  # must stay last: FastApiMCP snapshots the routes included above
+    _mount_mcp(app)  # must stay last: FastMCP snapshots the routes included above
     return app
 
 
@@ -235,7 +234,9 @@ def _make_lifespan(settings: Settings) -> "Callable[[FastAPI], AbstractAsyncCont
             start_scheduler()
             # Leak-check jobs are in-memory: restore any a restart dropped.
             rearm_leak_checks()
-        yield
+        # The MCP transport's session manager runs in its own lifespan, even when stateless.
+        async with _app.state.mcp_http.lifespan(_app.state.mcp_http):
+            yield
         if settings.enable_scheduler:
             stop_scheduler()
 
@@ -315,25 +316,21 @@ def _mount_web(app: FastAPI) -> None:
 def _mount_mcp(app: FastAPI) -> None:
     """Expose every JSON API endpoint as an MCP tool at /mcp, behind `require_mcp_token`.
 
-    Streamable HTTP. Web routes are auto-excluded because they set include_in_schema=False.
-    Bearer-token auth gates the mount: with no GREENHOUSE_MCP_TOKEN configured the endpoint
+    Stateless Streamable HTTP. Web routes are auto-excluded because they set include_in_schema=False.
+    Bearer-token auth gates the route: with no GREENHOUSE_MCP_TOKEN configured the endpoint
     fails closed with 503; with a token configured, MCP clients must send
     `Authorization: Bearer <token>`. Each tool gets a title and read-only / destructive hints
-    (`mcp_annotations`). The live instance is kept on ``app.state.mcp``.
+    (`mcp_annotations`). The `FastMCP` server is kept on ``app.state.mcp`` and its transport app
+    on ``app.state.mcp_http``.
     """
-    mcp = FastApiMCP(
-        app,
-        name="greenhouse",
-        description=(
-            "Smart plant irrigation system — manage clusters, plants, sensors, "
-            "irrigators, configs; run smart-irrigation decisions; read history, "
-            "stats, and learning reports."
-        ),
-        auth_config=AuthConfig(dependencies=[Depends(require_mcp_token)]),
+    app.state.mcp, app.state.mcp_http = build_mcp(app, app.state.settings.mcp_token)
+    app.add_api_route(
+        "/mcp",
+        handle_mcp_streamable_http,
+        methods=["GET", "POST", "DELETE"],
+        include_in_schema=False,
+        dependencies=[Depends(require_mcp_token)],
     )
-    annotate_tools(mcp.tools, mcp.operation_map)
-    mcp.mount_http()
-    app.state.mcp = mcp
 
 
 def _startup_timezone(app: FastAPI) -> str:

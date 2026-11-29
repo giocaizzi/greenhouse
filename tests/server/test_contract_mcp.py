@@ -1,21 +1,21 @@
 """Characterization: the MCP tool surface published at ``/mcp``.
 
-``fastapi-mcp`` 0.4 derives the tools once, in ``FastApiMCP.setup_server``, from the
-app's OpenAPI document and keeps them on the instance (``app.state.mcp``):
+``FastMCP.from_fastapi`` derives the tools once, at mount time, from the app's OpenAPI
+document and keeps the server on ``app.state.mcp`` (the transport app is
+``app.state.mcp_http``):
 
-- ``mcp.tools`` — ``list[mcp.types.Tool]`` returned verbatim by the ``tools/list``
-  handler (name = operationId = route function name, description = route
-  docstring + fastapi-mcp's response rendering, ``inputSchema`` = path/query
-  params + request body);
-- ``mcp.operation_map`` — tool name → ``{"path", "method", "parameters",
-  "request_body"}`` used to dispatch ``tools/call`` to the inner ``/api/v1`` route.
+- ``await mcp.list_tools()`` — the ``fastmcp`` tools; ``tool.to_mcp_tool()`` is the exact
+  ``tools/list`` wire form (name = operationId = route function name, description = route
+  docstring, ``inputSchema`` = path/query params + request body, ``outputSchema`` = the
+  2xx ``response_model``, title and hints from ``mcp_annotations``);
+- the method and path of each tool come from the OpenAPI document, by operationId.
 
-The golden ``contracts/mcp_tools.json`` keeps the order fastapi-mcp produces (tool
-order = OpenAPI path order; key order = schema order) because that is what an MCP
-client receives. The bearer-token gate (401/503 + detail strings + accept path) is
-already pinned by ``tests/server/test_mcp.py``; this module only adds what that file
-leaves open: the exact JSON bodies across every mounted method, the non-Bearer
-scheme, and the ``WWW-Authenticate`` header on every 401.
+The golden ``contracts/mcp_tools.json`` keeps the order FastMCP produces (within a path,
+methods are grouped differently from the OpenAPI order). The bearer-token gate (401/503 +
+detail strings + accept path) is pinned by ``tests/server/test_mcp.py``; this module adds
+what that file leaves open: the exact JSON bodies across every mounted method, the
+non-Bearer scheme, the ``WWW-Authenticate`` header on every 401, and that every read-only
+tool's result conforms to its ``outputSchema``.
 """
 
 from __future__ import annotations
@@ -26,11 +26,13 @@ import json
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-import mcp.types as mcp_types
+import jsonschema
 import pytest
 from fastapi.testclient import TestClient
+from fastmcp import Client
 
 from golden import assert_golden, install_offline_weather
+from server import test_contract_web_html as _web
 from server.conftest import TEST_MCP_TOKEN, _make_stubbed_app
 
 if TYPE_CHECKING:
@@ -38,17 +40,22 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi import FastAPI
+    from fastmcp.tools import Tool
+    from time_machine import Traveller
+
+    from server.test_contract_web_html import MakeClient
 
 # sha256 of the name-sorted, key-sorted ``exclude_none`` tool dump, first recorded at the
 # original baseline (main @ a1b2622, hence "PHASE0"); re-recorded only by
 # reviewed behavior-change commits (`fix(drift|consistency): …`) or description-only doc-contract
 # commits (`docs(api): …`) that also regenerate the golden.
 PHASE0_MCP_TOOLS_SHA256 = (
-    "9b844404770211d918d02a87c7a8980d927608ebc1b25c811b3ca2880174772e"  # gitleaks:allow — content hash, not a secret
+    "1cbfc46bd5d335d8f1f245b2139b4d7e22f58519f771ff44c615d19bce61b4c7"  # gitleaks:allow — content hash, not a secret
 )
 
 _TOKEN = TEST_MCP_TOKEN
 MCP_TOOL_COUNT = 87  # one tool per /api/v1 operation
+MIN_CONFORMANCE_CHECKS = 30  # the seeded greenhouse serves well over this many read-only tools
 
 
 @pytest.fixture
@@ -61,59 +68,107 @@ def mcp_app(clean_env: Path) -> Iterator[FastAPI]:
     engine.dispose()
 
 
-def _tool_dumps(tools: list[mcp_types.Tool]) -> list[dict[str, Any]]:
-    return [t.model_dump(mode="json", exclude_none=True) for t in tools]
+# Shared fixtures (pytest collects fixtures bound to module attributes).
+make_client = _web.make_client
+web_env = _web.web_env
+
+
+def _list_tools(app: FastAPI) -> list[Tool]:
+    return asyncio.run(app.state.mcp.list_tools())
+
+
+def _tool_dumps(tools: list[Tool]) -> list[dict[str, Any]]:
+    """The ``tools/list`` wire form of each tool (camelCase keys)."""
+    return [t.to_mcp_tool().model_dump(mode="json", by_alias=True, exclude_none=True) for t in tools]
 
 
 def _surface(app: FastAPI) -> dict[str, object]:
     mcp = app.state.mcp
+    operations = {
+        op["operationId"]: {"method": method, "path": path}
+        for path, item in app.openapi()["paths"].items()
+        for method, op in item.items()
+    }
+    tools = _list_tools(app)
     return {
-        "server": {
-            "name": mcp.name,
-            "description": mcp.description,
-            "server_name": mcp.server.name,
-            "describe_all_responses": mcp._describe_all_responses,  # noqa: SLF001 — fastapi-mcp keeps its config private
-            "describe_full_response_schema": mcp._describe_full_response_schema,  # noqa: SLF001 — fastapi-mcp keeps its config private
-            "include_operations": mcp._include_operations,  # noqa: SLF001 — fastapi-mcp keeps its config private
-            "exclude_operations": mcp._exclude_operations,  # noqa: SLF001 — fastapi-mcp keeps its config private
-            "include_tags": mcp._include_tags,  # noqa: SLF001 — fastapi-mcp keeps its config private
-            "exclude_tags": mcp._exclude_tags,  # noqa: SLF001 — fastapi-mcp keeps its config private
-        },
-        "tools": _tool_dumps(mcp.tools),
-        "operation_map": {
-            name: {"method": entry["method"], "path": entry["path"]} for name, entry in mcp.operation_map.items()
-        },
+        "server": {"name": mcp.name, "instructions": mcp.instructions},
+        "tools": _tool_dumps(tools),
+        "operation_map": {tool.name: operations[tool.name] for tool in tools},
     }
 
 
 def test_mcp_surface_matches_golden(mcp_app: FastAPI) -> None:
-    """Server metadata, every tool (name/description/inputSchema) and the dispatch map."""
+    """Server metadata, every tool (name/description/inputSchema/outputSchema) and the method/path map."""
     text = json.dumps(_surface(mcp_app), indent=1, ensure_ascii=False) + "\n"
     assert_golden("contracts/mcp_tools.json", text)
 
 
 def test_mcp_tools_match_phase0_baseline_fingerprint(mcp_app: FastAPI) -> None:
     """MCP tools match phase0 baseline fingerprint."""
-    tools = sorted(_tool_dumps(mcp_app.state.mcp.tools), key=lambda t: t["name"])
+    tools = sorted(_tool_dumps(_list_tools(mcp_app)), key=lambda t: t["name"])
     blob = json.dumps(tools, sort_keys=True, indent=1)
     assert hashlib.sha256(blob.encode()).hexdigest() == PHASE0_MCP_TOOLS_SHA256
 
 
-def test_tools_list_handler_returns_exactly_mcp_tools(mcp_app: FastAPI) -> None:
-    """The protocol-level ``tools/list`` answer is the same list, same order."""
-    mcp = mcp_app.state.mcp
-    handler = mcp.server.request_handlers[mcp_types.ListToolsRequest]
-    result = asyncio.run(handler(mcp_types.ListToolsRequest(method="tools/list")))
-    assert _tool_dumps(result.root.tools) == _tool_dumps(mcp.tools)
-    assert len(result.root.tools) == MCP_TOOL_COUNT
+def test_tools_list_over_the_protocol_serves_every_tool(mcp_app: FastAPI) -> None:
+    """The protocol-level ``tools/list`` answer is the same set of tools, as wire dumps."""
+
+    async def list_over_the_protocol() -> list[Any]:
+        async with Client(mcp_app.state.mcp) as client:
+            tools: list[Any] = await client.list_tools()
+            return tools
+
+    served = asyncio.run(list_over_the_protocol())
+    assert len(served) == MCP_TOOL_COUNT
+    by_name = {d["name"]: d for d in _tool_dumps(_list_tools(mcp_app))}
+    assert {t.name for t in served} == set(by_name)
+    for tool in served:
+        assert tool.model_dump(mode="json", by_alias=True, exclude_none=True) == by_name[tool.name]
 
 
 def test_tool_names_are_operation_ids_one_to_one(mcp_app: FastAPI) -> None:
-    """Tool names are operation IDs one to one."""
-    mcp = mcp_app.state.mcp
+    """Tool names are operation IDs one to one (order is FastMCP's, not OpenAPI's)."""
     op_ids = [op["operationId"] for item in mcp_app.openapi()["paths"].values() for op in item.values()]
-    assert [t.name for t in mcp.tools] == op_ids
-    assert list(mcp.operation_map) == op_ids
+    names = [t.name for t in _list_tools(mcp_app)]
+    assert len(names) == MCP_TOOL_COUNT
+    assert set(names) == set(op_ids)
+    assert len(set(names)) == len(names)
+
+
+def _sample_arguments(tool: Tool) -> dict[str, object]:
+    """Arguments for a read-only call: id 1 for every required integer, a placeholder for any other."""
+    properties = tool.parameters.get("properties", {})
+    required = tool.parameters.get("required", [])
+    return {name: 1 if properties[name].get("type") == "integer" else "x" for name in required}
+
+
+def test_read_only_tool_results_conform_to_their_output_schema(make_client: MakeClient, web_env: Traveller) -> None:
+    """Every read-only tool's structured result on the seeded greenhouse validates against its ``outputSchema``.
+
+    The MCP SDK does not validate server output, so a response model that drifts from what
+    the route returns would only surface in a strict client. Calls that the seed cannot
+    serve (a 404 for a missing id) are tool errors and are skipped, but most tools must serve.
+    """
+    del web_env  # requested only for its side effect
+    app, _ = make_client(mcp_token=_TOKEN)
+    read_only = [t for t in _list_tools(app) if t.annotations is not None and t.annotations.read_only_hint]
+
+    async def call_all() -> dict[str, dict[str, Any]]:
+        served: dict[str, dict[str, Any]] = {}
+        async with Client(app.state.mcp) as client:
+            for tool in read_only:
+                result = await client.call_tool(tool.name, _sample_arguments(tool), raise_on_error=False)
+                if not result.is_error and result.structured_content is not None:
+                    served[tool.name] = result.structured_content
+        return served
+
+    served = asyncio.run(call_all())
+    checked = 0
+    for tool in read_only:
+        if tool.name in served and tool.output_schema:
+            jsonschema.validate(served[tool.name], tool.output_schema)
+            checked += 1
+    assert checked >= MIN_CONFORMANCE_CHECKS, f"only {checked} read-only tools served a checkable result"
 
 
 # --- auth gate: only what tests/server/test_mcp.py does not already pin ------

@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
-    import httpx
+    import httpx2
     import time_machine
     from fastapi import FastAPI, params
     from sqlalchemy import Engine
@@ -543,7 +543,7 @@ _SHARED: dict[str, tuple[FastAPI, Engine]] = {}
 def reset_shared_app() -> FastAPI:
     """The per-process read-only app, reset to the freshly-seeded state.
 
-    Building an app costs ~0.5 s (``FastApiMCP`` renders the OpenAPI schema), so the GET sweep
+    Building an app costs ~0.5 s (``FastMCP`` renders the OpenAPI schema), so the GET sweep
     reuses one app and resets everything a request can observe: the DB is restored from the
     seeded template, the fake device wiring is replaced, and the two process-global bits
     ``create_app`` sets (scheduler job registration, display timezone) are re-applied exactly as
@@ -591,7 +591,7 @@ def _digest_jwts(value: str) -> str:
     return _JWT_RE.sub(lambda m: f"<JWT sha256={hashlib.sha256(m.group().encode()).hexdigest()}>", value)
 
 
-def pinned_headers(resp: httpx.Response) -> dict[str, str]:
+def pinned_headers(resp: httpx2.Response) -> dict[str, str]:
     """Headers that are part of the contract: content type, redirects, cookies, every ``HX-*``."""
     out = {name: resp.headers[name] for name in _PINNED_HEADERS if name in resp.headers}
     if "set-cookie" in out:
@@ -602,7 +602,7 @@ def pinned_headers(resp: httpx.Response) -> dict[str, str]:
     return dict(sorted(out.items()))
 
 
-def render_response(method: str, url: str, request_headers: dict[str, str], resp: httpx.Response) -> str:
+def render_response(method: str, url: str, request_headers: dict[str, str], resp: httpx2.Response) -> str:
     """Golden text: request line, status, pinned headers, blank line, full body."""
     lines = [f"<!-- {method} {url} -->"]
     for name, value in sorted(request_headers.items()):
@@ -852,8 +852,8 @@ GET_CASES: tuple[GetCase, ...] = (
 )
 
 
-def _run_get(client: TestClient, case: GetCase) -> httpx.Response:
-    resp: httpx.Response = client.get(case.url, headers=case.headers, follow_redirects=False)
+def _run_get(client: TestClient, case: GetCase) -> httpx2.Response:
+    resp: httpx2.Response = client.get(case.url, headers=case.headers, follow_redirects=False)
     return resp
 
 

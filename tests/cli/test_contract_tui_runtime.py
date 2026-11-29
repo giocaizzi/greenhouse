@@ -301,7 +301,7 @@ def _authenticating_factory(application: FastAPI, log: list[RequestLog], mp: pyt
 
     def factory(token: str | None) -> IrrigationClient:
         client = IrrigationClient(base_url=SERVER_URL, token=token or "")
-        client.http = TestClient(application, raise_server_exceptions=False)
+        client.http = cast("httpx.Client", TestClient(application, raise_server_exceptions=False))
         if token:
             client.http.headers["Authorization"] = f"Bearer {token}"
         original = client.http.request  # every request (JSON and the CSV export) goes through http.request
@@ -377,7 +377,7 @@ def test_401_dashboard_says_sign_in_needed() -> None:
 
     def factory(token: str | None) -> IrrigationClient:
         client = IrrigationClient(base_url=SERVER_URL, token=token or "")
-        client.http = TestClient(application, raise_server_exceptions=False)
+        client.http = cast("httpx.Client", TestClient(application, raise_server_exceptions=False))
         return client
 
     async def scenario() -> None:

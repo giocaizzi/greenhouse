@@ -65,7 +65,7 @@ def test_well_known_paths_stay_out_of_openapi(app: FastAPI) -> None:
     """The .well-known stubs stay out of OpenAPI.
 
     The .well-known stubs must not appear in OpenAPI — otherwise
-    fastapi-mcp would expose them as MCP tools.
+    FastMCP would expose them as MCP tools.
     """
     schema_paths = list(app.openapi().get("paths", {}).keys())
     leaked = [p for p in schema_paths if p.startswith("/.well-known")]

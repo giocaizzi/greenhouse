@@ -11,7 +11,7 @@ import pytest
 from greenhouse_core.repository import IrrigationRepository
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2
     import time_machine
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -46,8 +46,8 @@ def seeded(client: TestClient) -> Seeded:
     return {"client": client, "cluster_id": 1, "plant_a": 1, "plant_b": 2, "sensor_id": 1}
 
 
-def _set_plant(client: TestClient, sensor_id: int, plant_id: int) -> httpx.Response:
-    resp: httpx.Response = client.put(f"/api/v1/clusters/1/sensors/{sensor_id}", json={"plant_id": plant_id})
+def _set_plant(client: TestClient, sensor_id: int, plant_id: int) -> httpx2.Response:
+    resp: httpx2.Response = client.put(f"/api/v1/clusters/1/sensors/{sensor_id}", json={"plant_id": plant_id})
     return resp
 
 
@@ -91,12 +91,12 @@ def test_assignment_endpoint_404_for_missing_sensor(client: TestClient) -> None:
     assert client.get("/api/v1/sensors/9999/assignments").status_code == HTTPStatus.NOT_FOUND
 
 
-def _two_plants_and_a_probe(client: TestClient, cluster: str, device_id: str, probe: str) -> httpx.Response:
+def _two_plants_and_a_probe(client: TestClient, cluster: str, device_id: str, probe: str) -> httpx2.Response:
     """Cluster 1 with plants 1 (Monstera) and 2 (Dypsis) and sensor 1 on plant 1; return the sensor response."""
     client.post("/api/v1/clusters", json={"name": cluster})
     client.post("/api/v1/clusters/1/plants", json={"species": "Monstera deliciosa"})
     client.post("/api/v1/clusters/1/plants", json={"species": "Dypsis lutescens"})
-    resp: httpx.Response = client.post(
+    resp: httpx2.Response = client.post(
         "/api/v1/clusters/1/sensors",
         json={"tuya_device_id": device_id, "name": probe, "type": "tuya.tr301z", "plant_id": 1},
     )

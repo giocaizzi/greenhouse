@@ -7,7 +7,7 @@ irrigator id (``/irrigators/{id}/start`` etc.).
 
 from http import HTTPStatus
 
-import httpx
+import httpx2
 from fastapi.testclient import TestClient
 
 from fake_data import FAKE_LOCAL_KEY
@@ -293,9 +293,9 @@ class TestLocalKeyMasking:
     SECRET = FAKE_LOCAL_KEY
     MASK = "••••••••"
 
-    def _seed(self, client: TestClient) -> httpx.Response:
+    def _seed(self, client: TestClient) -> httpx2.Response:
         client.post("/api/v1/clusters", json={"name": "C1"})
-        resp: httpx.Response = client.post(
+        resp: httpx2.Response = client.post(
             "/api/v1/clusters/1/irrigator",
             json={
                 "tuya_device_id": "fake_tuya_device_aabbccdd",
