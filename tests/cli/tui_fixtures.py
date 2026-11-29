@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, TypedDict, Unpack, cast
+from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
@@ -279,5 +280,9 @@ _app_locks: dict[int, threading.Lock] = {}
 
 
 def writes(log: list[RequestLog]) -> list[tuple[str, str, object]]:
-    """Only the mutating requests from a recorded log (drops GETs)."""
-    return [(m, p, body) for m, p, body, _ in log if m != "GET"]
+    """Only the mutating requests from a recorded log (drops GETs); non-empty query params ride on the path."""
+    return [
+        (m, f"{p}?{urlencode(cast('dict[str, str]', params))}" if params else p, body)
+        for m, p, body, params in log
+        if m != "GET"
+    ]

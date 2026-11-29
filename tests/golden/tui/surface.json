@@ -159,6 +159,41 @@
     "on_mount"
    ]
   },
+  "greenhouse_cli.tui.screens.archive:ArchiveScreen": {
+   "AUTO_REFRESH": false,
+   "BINDINGS": [
+    {
+     "action": "dismiss",
+     "description": "Back",
+     "key": "escape",
+     "priority": false,
+     "show": true
+    },
+    {
+     "action": "restore",
+     "description": "Restore",
+     "key": "R",
+     "priority": false,
+     "show": true
+    },
+    {
+     "action": "purge",
+     "description": "Purge",
+     "key": "delete",
+     "priority": false,
+     "show": true
+    }
+   ],
+   "bases": [
+    "greenhouse_cli.tui.screens.base.DataScreen"
+   ],
+   "can_focus": false,
+   "handlers": [
+    "action_purge",
+    "action_restore",
+    "on_mount"
+   ]
+  },
   "greenhouse_cli.tui.screens.base:DataScreen": {
    "AUTO_REFRESH": false,
    "bases": [
@@ -257,9 +292,16 @@
      "show": false
     },
     {
-     "action": "move_plant",
-     "description": "Move plant",
+     "action": "move",
+     "description": "Move",
      "key": "M",
+     "priority": false,
+     "show": false
+    },
+    {
+     "action": "archive",
+     "description": "Archived",
+     "key": "A",
      "priority": false,
      "show": false
     },
@@ -297,6 +339,7 @@
    ],
    "can_focus": false,
    "handlers": [
+    "action_archive",
     "action_check",
     "action_cycle_metric",
     "action_delete",
@@ -306,7 +349,7 @@
     "action_export_stats",
     "action_irrigate",
     "action_log_manual",
-    "action_move_plant",
+    "action_move",
     "action_new",
     "action_plant_sync",
     "action_range",
@@ -795,6 +838,7 @@
      "fruit_tree"
     ]
    ],
+   "DETACH": "detach",
    "ENVIRONMENTS": [
     [
      "indoor",
@@ -1594,6 +1638,41 @@
     "required": false,
     "tz": null,
     "value": 2
+   }
+  ],
+  "sensor_move_fields(sensor, plants)": [
+   {
+    "kind": "select",
+    "label": "Move to plant",
+    "name": "plant_id",
+    "options": [
+     [
+      "Monstera deliciosa (#1)",
+      1
+     ],
+     [
+      "Citrus limon (#2)",
+      2
+     ],
+     [
+      "— detach (no plant) —",
+      "detach"
+     ]
+    ],
+    "placeholder": "",
+    "required": true,
+    "tz": null,
+    "value": 2
+   },
+   {
+    "kind": "datetime",
+    "label": "Moved at",
+    "name": "effective_at",
+    "options": [],
+    "placeholder": "YYYY-MM-DD HH:MM (blank = now)",
+    "required": false,
+    "tz": "Europe/Rome",
+    "value": null
    }
   ],
   "vacation_fields()": [

@@ -335,6 +335,9 @@ def _resource_fields() -> dict[str, list[dict[str, object]]]:
         "plant_fields()": resources.plant_fields(),
         "sensor_fields(None, plants)": resources.sensor_fields(None, sample_plants),
         "sensor_fields(sensor, plants)": resources.sensor_fields({"name": "p", "type": "t", "plant_id": 2}, []),
+        "sensor_move_fields(sensor, plants)": resources.sensor_move_fields(
+            {"name": "p", "type": "t", "plant_id": 2}, sample_plants, "Europe/Rome"
+        ),
         "irrigator_fields()": resources.irrigator_fields(),
         "irrigator_fields(irrigator)": resources.irrigator_fields({"name": "pump", "config": {"version": "3.5"}}),
         "config_fields()": resources.config_fields(),
@@ -364,6 +367,7 @@ def test_every_screen_and_widget_class_is_in_the_surface() -> None:
         "DataScreen",
         "DashboardScreen",
         "ClusterScreen",
+        "ArchiveScreen",
         "AlertsScreen",
         "ActivityScreen",
         "SystemScreen",

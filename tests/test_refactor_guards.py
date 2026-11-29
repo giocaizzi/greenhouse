@@ -47,6 +47,7 @@ BOUNDARY_GLOBS = (
 # Guard 4 baseline: names each TUI DOMNode subclass defines that also exist on its nearest Textual base.
 SHADOWING_ALLOWED: dict[str, frozenset[str]] = {
     "greenhouse_cli.tui.app:GreenhouseApp": frozenset({"BINDINGS", "CSS_PATH", "DEFAULT_MODE", "MODES", "TITLE"}),
+    "greenhouse_cli.tui.screens.archive:ArchiveScreen": frozenset({"BINDINGS", "compose"}),
     "greenhouse_cli.tui.screens.activity:ActivityScreen": frozenset({"BINDINGS", "compose"}),
     "greenhouse_cli.tui.screens.alerts:AlertsScreen": frozenset({"BINDINGS", "compose"}),
     "greenhouse_cli.tui.screens.base:DataScreen": frozenset(),
