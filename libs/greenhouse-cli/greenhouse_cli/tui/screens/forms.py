@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -46,7 +47,12 @@ class Field:
 FormValue = bool | int | float | str | dict[str, Any] | None
 
 # The input format named in the error when a typed field does not parse.
-_PARSE_HINTS = {"datetime": "YYYY-MM-DD HH:MM", "json": "a JSON object", "int": "a whole number"}
+_PARSE_HINTS = {
+    "datetime": "YYYY-MM-DD HH:MM",
+    "json": "a JSON object",
+    "int": "a whole number",
+    "float": "a finite number",
+}
 
 
 def _parse_datetime(f: Field, text: str) -> int:
@@ -67,7 +73,10 @@ def _parse_text(f: Field, text: str) -> FormValue:
     if f.kind == "int":
         return int(text)
     if f.kind == "float":
-        return float(text)
+        value = float(text)
+        if not math.isfinite(value):  # nan / inf cannot be sent as JSON
+            raise ValueError
+        return value
     if f.kind == "datetime":
         return _parse_datetime(f, text)
     if f.kind == "json":
