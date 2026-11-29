@@ -10,9 +10,9 @@
 │ *    window_id      <int>  Vacation window ID [required]                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --starts-at        <int>  New start (Unix seconds)                                               │
-│ --ends-at          <int>  New end (Unix seconds)                                                 │
-│ --email            <str>  New contact email                                                      │
-│ --notes            <str>  New notes                                                              │
-│ --help                    Show this message and exit.                                            │
+│ --starts-at        <int>   New start (Unix seconds)                                              │
+│ --ends-at          <int>   New end (Unix seconds)                                                │
+│ --email            <str>   New contact email                                                     │
+│ --notes            <str>   New notes                                                             │
+│ --help             <bool>  Show this message and exit.                                           │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

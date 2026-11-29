@@ -4,7 +4,7 @@
  Global irrigation defaults (inherited by every cluster)
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --help          Show this message and exit.                                                      │
+│ --help        <bool>  Show this message and exit.                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Commands ───────────────────────────────────────────────────────────────────────────────────────╮
 │ get  Show the global irrigation defaults (nulls = fall through to constants).                    │

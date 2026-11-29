@@ -4,6 +4,6 @@
  Get a cluster's declared irrigation config (nulls = inherited).
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --cluster        <int>  Cluster ID [required]                                                 │
-│    --help                  Show this message and exit.                                           │
+│ *  --cluster        <int>   Cluster ID [required]                                                │
+│    --help           <bool>  Show this message and exit.                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

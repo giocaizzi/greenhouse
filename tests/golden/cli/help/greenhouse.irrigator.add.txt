@@ -14,5 +14,5 @@
 │                                          rationing)                                              │
 │    --flow-rate-l-per-min        <float>  Measured pump throughput in liters per minute (for      │
 │                                          vacation rationing)                                     │
-│    --help                                Show this message and exit.                             │
+│    --help                       <bool>   Show this message and exit.                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

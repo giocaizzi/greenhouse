@@ -10,6 +10,6 @@
 │ *    plant_id      <int>  Plant ID to move [required]                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --to-cluster        <int>  Target cluster ID [required]                                       │
-│    --help                     Show this message and exit.                                        │
+│ *  --to-cluster        <int>   Target cluster ID [required]                                      │
+│    --help              <bool>  Show this message and exit.                                       │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

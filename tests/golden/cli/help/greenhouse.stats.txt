@@ -7,7 +7,7 @@
 │ *    cluster      <int>  Cluster ID [required]                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --days          <int>  Days to analyze [default: 7]                                              │
-│ --export        <str>  Export CSV to file                                                        │
-│ --help                 Show this message and exit.                                               │
+│ --days          <int>   Days to analyze [default: 7]                                             │
+│ --export        <str>   Export CSV to file                                                       │
+│ --help          <bool>  Show this message and exit.                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

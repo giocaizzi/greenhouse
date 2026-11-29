@@ -9,8 +9,8 @@
  emit the token to stdout — handy for piping into ``$GREENHOUSE_API_TOKEN``.
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --username           <str>  Username [required]                                               │
-│ *  --password           <str>  Password [required]                                               │
-│    --print-token               Print the JWT to stdout instead of storing it                     │
-│    --help                      Show this message and exit.                                       │
+│ *  --username           <str>   Username [required]                                              │
+│ *  --password           <str>   Password [required]                                              │
+│    --print-token        <bool>  Print the JWT to stdout instead of storing it                    │
+│    --help               <bool>  Show this message and exit.                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

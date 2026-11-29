@@ -4,7 +4,7 @@
  Manage per-cluster preferred watering windows
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --help          Show this message and exit.                                                      │
+│ --help        <bool>  Show this message and exit.                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Commands ───────────────────────────────────────────────────────────────────────────────────────╮
 │ list    List configured windows for a cluster. Empty list = every hour allowed (quiet hours      │

@@ -7,7 +7,7 @@
 │ *    id      <int>  Irrigator ID [required]                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --minutes        <int>  Duration in minutes [required]                                        │
+│ *  --minutes        <int>   Duration in minutes [required]                                       │
 │    --notes          <str>                                                                        │
-│    --help                  Show this message and exit.                                           │
+│    --help           <bool>  Show this message and exit.                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -7,6 +7,6 @@
 │ *    cluster_id      <int>  Cluster ID [required]                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --yes   -y        Skip confirmation prompt                                                       │
-│ --help            Show this message and exit.                                                    │
+│ --yes   -y      <bool>  Skip confirmation prompt                                                 │
+│ --help          <bool>  Show this message and exit.                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
