@@ -2,6 +2,7 @@
 
 import logging
 import time as _time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Required, TypedDict, Unpack, cast
 
@@ -47,7 +48,7 @@ from greenhouse_server.services.sync import ClusterSnapshot, SyncService
 from greenhouse_server.services.weather import WeatherClient
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from greenhouse_core.devices import AbstractIrrigatorAdapter
     from greenhouse_core.logic.cleaning import CleanedReading
@@ -538,7 +539,39 @@ class IrrigationService:
         An IRRIGATE decision then passes the server's actuation gates, in order: the
         device-health gate, the per-day caps, then the global dry run (``dry_run_global``).
         Each turns the run into a logged skip; nothing bypasses them, ``force`` included.
+
+        A crash after the engine decided keeps the decision's row (see :meth:`_keeping_decision`).
         """
+        with self._keeping_decision():
+            return self._run_pipeline(cluster_id, temp_override, dry_run=dry_run, no_sync=no_sync, force=force)
+
+    @contextmanager
+    def _keeping_decision(self) -> "Iterator[None]":
+        """Invariant 6 on a crash: roll back, re-insert the evaluation's uncommitted decision row, commit, re-raise.
+
+        The engine writes the row in the caller's open transaction, so whatever rolls the crash
+        back (the route's session, the check job) would erase it with the rest.
+        """
+        try:
+            yield
+        except Exception:
+            lost = self._uncommitted_decision
+            if lost is not None:
+                self._restore_lost_decision(lost[0].cluster_id)
+                self._repo.commit()
+            raise
+
+    def _restore_lost_decision(self, cluster_id: int) -> None:
+        """Roll back, then re-insert ``cluster_id``'s uncommitted decision row, if any (the caller commits)."""
+        self._repo.rollback()
+        lost, self._uncommitted_decision = self._uncommitted_decision, None
+        if lost is not None and lost[0].cluster_id == cluster_id:
+            restore_decision_log(self._repo, lost[0], triggered_by=lost[1])
+
+    def _run_pipeline(
+        self, cluster_id: int, temp_override: float | None, *, dry_run: bool, no_sync: bool, force: bool
+    ) -> PipelineResult:
+        """:meth:`run_irrigation_pipeline`'s body."""
         cluster = self._repo.get_cluster(cluster_id)
         if not cluster:
             return _error_result("cluster not found")
@@ -613,7 +646,15 @@ class IrrigationService:
         return {"cluster_name": cluster.name, "sensors": sensor_statuses, "needs_water": needs_water}
 
     def check_cluster(self, cluster_id: int) -> CheckResult:
-        """Check a single cluster: irrigate if has irrigators, monitor otherwise."""
+        """Check a single cluster: irrigate if has irrigators, monitor otherwise.
+
+        A crash after the pipeline decided keeps the decision's row (see :meth:`_keeping_decision`).
+        """
+        with self._keeping_decision():
+            return self._check_cluster(cluster_id)
+
+    def _check_cluster(self, cluster_id: int) -> CheckResult:
+        """:meth:`check_cluster`'s body."""
         cluster = self._repo.get_cluster(cluster_id)
         if not cluster:
             return {"cluster_id": cluster_id, "cluster_name": "unknown", "action": "error", "notes": "not found"}
@@ -660,6 +701,7 @@ class IrrigationService:
                 result = self.check_cluster(cluster_id)
                 self._resolve_stale_check_alert(cluster_id)
                 self._repo.commit()
+                self._uncommitted_decision = None
             except Exception as e:  # noqa: BLE001
                 result = self._record_check_failure(cluster_id, cluster_name, e)
             results.append(result)
@@ -676,10 +718,7 @@ class IrrigationService:
 
         Called from inside the ``except`` block; the exception is passed explicitly so the traceback is kept.
         """
-        self._repo.rollback()
-        lost = self._uncommitted_decision
-        if lost is not None and lost[0].cluster_id == cluster_id:  # invariant 6: keep the evaluation's row
-            restore_decision_log(self._repo, lost[0], triggered_by=lost[1])
+        self._restore_lost_decision(cluster_id)
         logger.error("Check failed for cluster %s", cluster_id, exc_info=exc)
         self._repo.upsert_alert(
             f"{CHECK_FAILED_ALERT_CODE}:cluster:{cluster_id}",

@@ -34,7 +34,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack, cast
+from typing import TYPE_CHECKING, Any, NoReturn, TypedDict, Unpack, cast
 
 import pytest
 import time_machine
@@ -51,6 +51,7 @@ from greenhouse_core.repository import IrrigationRepository
 from greenhouse_server.deps import get_device_gateway, get_device_registry, get_weather_client
 from greenhouse_server.scheduler import scheduler as bg_scheduler
 from greenhouse_server.scheduler import start_scheduler, stop_scheduler
+from greenhouse_server.services import irrigation as irrigation_mod
 from greenhouse_server.services.health_monitor import DeviceHealthMonitor
 from greenhouse_server.services.vacation import cluster_budgets, vacation_days
 from server.conftest import _make_stubbed_app
@@ -1275,6 +1276,37 @@ def test_manual_start_that_raises_answers_502(pipeline: Pipeline, monkeypatch: p
         {"detail": "adapter.start raised: cloud switch unreachable"},
     )
     assert pipeline.db_rows()["irrigation_events"] == []
+
+
+def _boom(*_args: object, **_kwargs: object) -> NoReturn:
+    msg = "crashed after the decision"
+    raise RuntimeError(msg)
+
+
+def test_irrigate_crash_after_the_decision_keeps_its_row(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Invariant 6 on ``/irrigate``: a crash after the engine decided still leaves the decision row (not actuated)."""
+    pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(irrigation_mod.IrrigationService, "_actuation_target", _boom)
+    pipeline.mark()
+    resp = pipeline.client.post("/api/v1/clusters/1/irrigate", json={})
+    assert resp.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    rows = pipeline.db_rows()
+    assert [(d["action"], d["actuated"]) for d in rows["decision_logs"]] == [("irrigate", False)]
+    assert rows["irrigation_events"] == []
+
+
+def test_check_cluster_crash_after_the_decision_keeps_its_row(
+    pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Invariant 6 on ``/clusters/{id}/check``: an alert reconcile that crashes after a skip keeps the skip's row."""
+    pipeline.seed_cluster(soil=88.0)
+    monkeypatch.setattr(irrigation_mod, "sync_cluster_alerts", _boom)
+    pipeline.mark()
+    resp = pipeline.client.post("/api/v1/clusters/1/check")
+    assert resp.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    rows = pipeline.db_rows()
+    assert [(d["action"], d["actuated"]) for d in rows["decision_logs"]] == [("skip", False)]
+    assert rows["activity_events"] == []  # the rest of the evaluation stays rolled back
 
 
 def test_vacation_create_rejects_reversed_window(pipeline: Pipeline) -> None:
