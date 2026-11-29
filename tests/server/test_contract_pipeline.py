@@ -1469,3 +1469,38 @@ def test_unrecorded_manual_start_is_stopped_and_refused(pipeline: Pipeline, capl
     assert pipeline.wiring.irrigator.calls == [("start", ids["irrigator_id"], 3), ("stop", ids["irrigator_id"])]
     assert any("compensating stop: stop_ok=True" in m for m in caplog.messages)
     assert pipeline.db_rows()["irrigation_events"] == []
+
+
+def test_manual_start_force_does_not_bypass_the_daily_cap(pipeline: Pipeline) -> None:
+    """``force`` overrides the health gate only: a forced start over the per-day cap is still a 409."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.api("PUT", "/api/v1/clusters/1/config", {"max_events_per_day": 1})
+    url = f"/api/v1/irrigators/{ids['irrigator_id']}/start"
+    assert pipeline.client.post(url, json={"minutes": 2, "force": True}).status_code == HTTPStatus.OK
+    pipeline.mark()
+    resp = pipeline.client.post(url, json={"minutes": 2, "force": True})
+    assert resp.status_code == HTTPStatus.CONFLICT
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == []
+
+
+def test_manual_start_force_that_the_device_refuses_leaves_no_override_row(pipeline: Pipeline) -> None:
+    """A forced start that never ran (502) must not claim, in the audit log, that the gate was overridden."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.wiring.irrigator.start_result = (False, "device timeout")
+    pipeline.mark()
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3, "force": True})
+    assert resp.status_code == HTTPStatus.BAD_GATEWAY
+    rows = pipeline.db_rows()
+    assert [a for a in rows["activity_events"] if a["code"] == "health_gate_overridden"] == []
+    assert rows["irrigation_events"] == []
+
+
+def test_manual_start_still_bypasses_an_open_leak_hold(pipeline: Pipeline) -> None:
+    """The escape hatch: a healthy irrigator under an open leak alert still starts by hand, without ``force``."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    pipeline.raise_leak(1, ids["sensor_id"])
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 2})
+    assert resp.status_code == HTTPStatus.OK
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == [("start", ids["irrigator_id"], 2)]
