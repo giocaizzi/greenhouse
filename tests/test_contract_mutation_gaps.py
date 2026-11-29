@@ -398,6 +398,17 @@ def test_reopening_an_alert_rehomes_it_and_clears_the_acknowledgement(repo: Irri
     assert [a.id for a in repo.list_alerts(cluster_id=new_cluster)] == [alert.id]
 
 
+def test_reopening_an_alert_takes_the_entity_it_is_raised_for(repo: IrrigationRepository) -> None:
+    """A resolved alert raised again for another entity reopens on that entity, not the old one."""
+    cluster = repo.add_cluster("Entity")
+    key = ("gap:entity", ActivitySource.MAINTENANCE, "gap_code", "T", "m")
+    alert = repo.upsert_alert(*key, cluster_id=cluster, entity_type="cluster", entity_id=cluster)
+    repo.resolve_alert(alert.id)
+
+    row = repo.upsert_alert(*key, cluster_id=cluster, entity_type="sensor", entity_id=7)
+    assert (row.id, row.status, row.entity_type, row.entity_id) == (alert.id, "open", "sensor", 7)
+
+
 def test_readings_around_puts_the_event_instant_in_both_windows(repo: IrrigationRepository) -> None:
     """repository-18: both windows are inclusive at the event timestamp (the row appears twice)."""
     sid = _probe(repo)
