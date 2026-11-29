@@ -341,6 +341,37 @@ class TestInconclusiveCheck:
         ]
         assert _leak_jobs() == {}
 
+    def test_inconclusive_check_without_a_running_scheduler_stays_owed(self, app: FastAPI) -> None:
+        """No scheduler to hold the retry: nothing is scheduled, nothing raises, and no done marker is written."""
+        cid, iid = _seed(app)
+        _add_sensor(app, cid)
+        ts = _start(app, iid, int(time.time()) - 2700)
+        assert not bg_scheduler.running
+
+        irrigation_jobs_mod._run_leak_check(cid, ts)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        assert [code for code, _, _ in _leak_activity(app, cid)] == ["leak_check_inconclusive"]
+        assert _leak_jobs() == {}
+
+    @pytest.mark.usefixtures("running_scheduler")
+    def test_retry_that_cannot_be_scheduled_does_not_lose_the_inconclusive_row(
+        self, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A scheduler error while adding the retry is swallowed: the check still records why it is owed."""
+        cid, iid = _seed(app)
+        _add_sensor(app, cid)
+        ts = _start(app, iid, int(time.time()) - 2700)
+
+        def _refuse(*_args: object, **_kwargs: object) -> Never:
+            msg = "jobstore unavailable"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(bg_scheduler, "add_job", _refuse)
+        irrigation_jobs_mod._run_leak_check(cid, ts)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        assert [code for code, _, _ in _leak_activity(app, cid)] == ["leak_check_inconclusive"]
+        assert _leak_jobs() == {}
+
 
 class _LogGateway:
     """Fake DeviceGateway: serves canned device-log readings per device id and records each call."""
