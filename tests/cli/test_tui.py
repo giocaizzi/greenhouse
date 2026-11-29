@@ -882,6 +882,8 @@ class TestForms:
             (Field("a", "Minutes", "int"), "abc", "whole number"),
             (Field("a", "Starts", "datetime"), "tomorrow", "YYYY-MM-DD HH:MM"),
             (Field("a", "Config", "json"), "[1]", "JSON object"),
+            (Field("a", "Temp min", "float"), "nan", "Temp min: expected a finite number"),
+            (Field("a", "Temp min", "float"), "-inf", "Temp min: expected a finite number"),
         ],
     )
     def test_parse_errors(self, field: Field, raw: str, message: str) -> None:

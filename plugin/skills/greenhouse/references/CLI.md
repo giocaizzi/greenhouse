@@ -79,6 +79,7 @@ Notable flags:
 - `monitor` refreshes stale sensors from the Tuya Cloud and **stores** the readings it fetched (so a repeat call does not re-hit the Cloud); it never actuates. Unknown cluster → 404, exit 1.
 - `stats --export <path>` writes CSV to disk and echoes the path; no JSON to stdout in that mode. A reply that is not `text/csv` is an error (exit 1) and no file is written. `stats` on a cluster without an irrigator returns zero totals (it used to fail with HTTP 500).
 - `tui --refresh <seconds>` (float, ≥ 0, default 30; `0` disables auto-refresh), `--no-animation` renders sprites as still frames.
+- A non-finite number (`nan`, `inf`) in a float option (e.g. `plant add --temp-min nan`) is not sent: the command prints `Error: Invalid request: ...` and exits 1.
 - `stop-all` fires `POST /bulk/stop-all` — it stops *every* irrigator in the system. Interactive by default; pass `--yes`/`-y` to skip the confirmation prompt (required in scripts). Reach for this on a visible leak or any "stop everything now" request. It prints `{"stopped": N, "errors": [...]}`: a device that refused or failed the stop is listed in `errors` (it may still be running), is not counted and records no event — the exit code stays 0, so scripts must check `errors`.
 
 ### Auth
