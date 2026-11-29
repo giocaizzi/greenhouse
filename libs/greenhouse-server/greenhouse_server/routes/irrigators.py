@@ -18,6 +18,7 @@ from greenhouse_core.schemas import (
 )
 from greenhouse_server.deps import (
     DeviceRegistryDep,
+    HealthMonitorDep,
     NtfyNotifierDep,
     RepoDep,
     require_cluster,
@@ -210,39 +211,46 @@ def delete_irrigator(cluster_id: int, repo: RepoDep) -> SuccessResponse:
 
 
 @router.post("/irrigators/{irrigator_id}/start", response_model=IrrigatorActionResponse)
-def start_irrigator(
+def start_irrigator(  # noqa: PLR0913 — one parameter per injected dependency: FastAPI reads them from the signature
     irrigator_id: int,
     request: StartIrrigatorRequest,
+    *,
     repo: RepoDep,
     registry: DeviceRegistryDep,
     notifier: NtfyNotifierDep,
+    health_monitor: HealthMonitorDep,
 ) -> IrrigatorActionResponse:
     """Manually start an irrigator through its device adapter.
 
     Side effects: actuates physical hardware, records a `start` irrigation
     event with `triggered_by="manual"` and arms the 30-min post-watering
     leak / stuck-valve check (as every real watering does). Bypasses the
-    smart-decision engine, including an open leak hold.
+    smart-decision engine, including an open leak hold, but not the
+    device-health gate: an open no-water, rain or offline alarm refuses the
+    start unless `force=true`, which overrides that gate only and logs a
+    warning activity row.
 
     Args:
         irrigator_id: Irrigator to actuate.
-        request: Optional `minutes` for run duration.
+        request: Optional `minutes` for run duration and `force`.
 
     Returns:
         `success=True` and the adapter's start message.
 
     Raises:
         HTTPException: 404 if the irrigator is unknown, 422 if `minutes`
-            is below 1, 409 if the cluster daily cap or max-events-per-day
+            is below 1, 409 if the device health blocks the start (without
+            `force`), the cluster daily cap or max-events-per-day
             limit would be exceeded or the global dry run (`dry_run_global`
-            preference) is on — the refusal is logged and no pump starts, 503
+            preference) is on — the dry-run refusal is logged and no pump starts, 503
             if Tuya credentials are missing or the irrigator model has no
             adapter, 502 if the device fails to start, 500 if the start could
             not be recorded (the irrigator is stopped again).
     """
     irrigator = require_irrigator(repo, irrigator_id)
+    run = ManualStart(request.minutes, via="API", force=request.force)
     try:
-        output = manual_start(repo, registry, notifier, irrigator, ManualStart(request.minutes, via="API"))
+        output = manual_start(repo, registry, notifier, irrigator, run, health_monitor=health_monitor)
     except ManualActionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
     return IrrigatorActionResponse(success=True, message=output)

@@ -97,8 +97,8 @@ class IrrigateScreen(ModalScreen[dict[str, Any] | None]):
         )
 
 
-class WaterNowScreen(ModalScreen[int | None]):
-    """Ask how many minutes to run an irrigator manually (blank = device default)."""
+class WaterNowScreen(ModalScreen[tuple[int, bool] | None]):
+    """Ask how many minutes to run an irrigator manually (blank = device default) and whether to force it."""
 
     BINDINGS: ClassVar[list[BindingType]] = [("escape", "dismiss(None)", "Cancel")]
 
@@ -119,6 +119,7 @@ class WaterNowScreen(ModalScreen[int | None]):
                     classes="dialog-message",
                 )
             yield Input(placeholder="minutes", type="integer", id="minutes")
+            yield Checkbox("Force (start despite a device-health alarm; logged)", id="force")
             with Horizontal(classes="dialog-buttons"):
                 yield Button("Start", variant="error", id="start")
                 yield Button("Cancel", id="cancel")
@@ -135,9 +136,9 @@ class WaterNowScreen(ModalScreen[int | None]):
             self.dismiss(None)
 
     def _submit(self) -> None:
-        """Dismiss with the typed minutes; blank sends ``0`` (the caller asks for the default)."""
+        """Dismiss with ``(minutes, force)``; blank minutes send ``0`` (the caller asks for the default)."""
         raw = self.query_one("#minutes", Input).value.strip()
-        self.dismiss(int(raw) if raw else 0)
+        self.dismiss((int(raw) if raw else 0, self.query_one("#force", Checkbox).value))
 
 
 class LoginScreen(ModalScreen[tuple[str, str] | None]):

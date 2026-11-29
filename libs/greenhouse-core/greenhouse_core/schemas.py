@@ -226,6 +226,11 @@ class StartIrrigatorRequest(BaseModel):
     """Body for a manual start; omit ``minutes`` to run the configured default duration."""
 
     minutes: int | None = Field(default=None, ge=1)
+    force: bool = Field(
+        default=False,
+        description="Start despite a device-health block (no water, rain, offline); logged as a warning. "
+        "Caps and the global dry run still apply",
+    )
 
 
 class LogManualRequest(BaseModel):

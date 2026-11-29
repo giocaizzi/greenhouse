@@ -1309,6 +1309,57 @@ def test_check_cluster_crash_after_the_decision_keeps_its_row(
     assert rows["activity_events"] == []  # the rest of the evaluation stays rolled back
 
 
+def test_manual_start_refuses_an_unhealthy_irrigator(pipeline: Pipeline) -> None:
+    """The device-health gate holds a manual start too: 409 naming the alarm and ``force``, nothing actuated."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.mark()
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3})
+    assert resp.status_code == HTTPStatus.CONFLICT
+    assert "no_water" in resp.json()["detail"]
+    assert "force" in resp.json()["detail"]
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == []
+    assert pipeline.db_rows()["irrigation_events"] == []
+
+
+def test_manual_start_force_bypasses_only_the_health_gate(pipeline: Pipeline) -> None:
+    """``force=true`` starts an unhealthy irrigator and leaves a warning activity row naming the alarm."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.mark()
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3, "force": True})
+    assert resp.status_code == HTTPStatus.OK
+    rows = pipeline.db_rows()
+    assert [(e["action"], e["triggered_by"]) for e in rows["irrigation_events"]] == [("start", "manual")]
+    (override,) = [a for a in rows["activity_events"] if a["code"] == "health_gate_overridden"]
+    assert override["severity"] == "warning"
+    assert "no_water" in override["message"]
+
+
+def test_manual_start_force_does_not_bypass_the_global_dry_run(pipeline: Pipeline) -> None:
+    """``force`` is not a dry-run escape: the start is still refused with 409 and no pump runs."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.api("PUT", "/api/v1/preferences", {"dry_run_global": True})
+    pipeline.mark()
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3, "force": True})
+    assert resp.status_code == HTTPStatus.CONFLICT
+    assert "global dry run" in resp.json()["detail"]
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == []
+
+
+def test_web_manual_start_honours_the_health_gate_and_its_force_box(pipeline: Pipeline) -> None:
+    """The web Start button refuses an unhealthy irrigator; ticking Force starts it like the API's ``force``."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    url = f"/irrigators/{ids['irrigator_id']}/start"
+    refused = pipeline.client.post(url, data={"minutes": "3"})
+    assert "device health blocks the start" in refused.text
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == []
+    pipeline.client.post(url, data={"minutes": "3", "force": "on"})
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == [("start", ids["irrigator_id"], 3)]
+
+
 def test_vacation_create_rejects_reversed_window(pipeline: Pipeline) -> None:
     """D5 (was B-8): ``POST /vacation`` validates ``starts_at < ends_at`` like ``PUT`` and the web forms.
 

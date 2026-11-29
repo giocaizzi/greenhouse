@@ -173,7 +173,7 @@ The tank is assumed full at vacation start; consumption is derived by summing re
 
 Separate from the engine: when the irrigation **service** is about to actuate an IRRIGATE decision, it runs three gates (`services/actuation_gates.py`) in a fixed order; the first that fires wins, and `force=true` bypasses none of them:
 
-1. **Device health** — the cached `DeviceHealthMonitor` state (`is_actuation_blocked`). A blocking alarm (`device_no_water`, `device_rain_detected`, `device_offline`) open on the target irrigator → `CRITICAL` reason; the API result also lists `blocking_alarms`. The cache is rebuilt from the open health alerts at startup, so an alarm raised before a restart blocks immediately.
+1. **Device health** — the cached `DeviceHealthMonitor` state (`is_actuation_blocked`). A blocking alarm (`device_no_water`, `device_rain_detected`, `device_offline`) open on the target irrigator → `CRITICAL` reason; the API result also lists `blocking_alarms`. The cache is rebuilt from the open health alerts at startup, so an alarm raised before a restart blocks immediately. The manual start path refuses with HTTP 409 too, unless the request sets `force`, which overrides this gate only and writes a `health_gate_overridden` warning activity row.
 2. **Per-day caps** — `max_events_per_day` (start events in the last `DAILY_CAP_WINDOW_HOURS`, 24 h) and `daily_cap_minutes` (minutes in that window, this run included), each resolved cluster → global → none (`services/caps.py`) → `daily_cap_hit` (WARNING). The manual start path refuses on the same verdict with HTTP 409.
 3. **Global dry run** — the `dry_run_global` preference → `dry_run_global` (WARNING, "would have irrigated N min"). The manual start path refuses with HTTP 409.
 

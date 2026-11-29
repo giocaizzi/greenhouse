@@ -61,7 +61,7 @@ def get_health_monitor(request: Request) -> DeviceHealthMonitor | None:
     return state.health_monitor(request.app)
 
 
-_HealthMonitorDep = Annotated[DeviceHealthMonitor | None, Depends(get_health_monitor)]
+HealthMonitorDep = Annotated[DeviceHealthMonitor | None, Depends(get_health_monitor)]
 
 
 def get_device_gateway(request: Request) -> DeviceGateway | None:
@@ -272,7 +272,7 @@ ForecastServiceDep = Annotated[ForecastService, Depends(get_forecast_service)]
 
 
 def get_system_health_service(
-    repo: RepoDep, sync_service: SyncServiceDep, health_monitor: _HealthMonitorDep
+    repo: RepoDep, sync_service: SyncServiceDep, health_monitor: HealthMonitorDep
 ) -> SystemHealthService:
     """Build the system health pulse on the request's repository and the app's health monitor."""
     return SystemHealthService(repo, sync_service, health_monitor=health_monitor)
@@ -287,7 +287,7 @@ class _PipelineInputs:
 
     weather: WeatherClientDep
     plant_db: PlantDbDep
-    health_monitor: _HealthMonitorDep
+    health_monitor: HealthMonitorDep
     notifier: NtfyNotifierDep
 
 

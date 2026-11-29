@@ -9,8 +9,10 @@ the first that fires wins:
    (B-4);
 3. global dry run — ``dry_run_global``, the last word before the pump (S1).
 
-``force`` bypasses none of them. Each gate only *describes* its block (:class:`GateBlock`);
-:class:`~greenhouse_server.services.irrigation.IrrigationService` turns it into the logged skip.
+``force`` on ``irrigate`` bypasses none of them. A manual start runs :func:`health_block` too; its own
+``force`` overrides that gate only (``services/manual_control.py``). Each gate only *describes* its
+block (:class:`GateBlock`); :class:`~greenhouse_server.services.irrigation.IrrigationService` turns it
+into the logged skip.
 """
 
 from dataclasses import dataclass
@@ -45,13 +47,13 @@ def first_gate_block(
 ) -> GateBlock | None:
     """The first gate that holds this run, in the fixed order above; None when it may actuate."""
     return (
-        _health_block(health_monitor, irrigator)
+        health_block(health_monitor, irrigator)
         or _caps_block(repo, cluster_id, irrigator, decision.duration_minutes)
         or _dry_run_block(repo, irrigator, decision.duration_minutes)
     )
 
 
-def _health_block(health_monitor: "DeviceHealthMonitor | None", irrigator: "Irrigator") -> GateBlock | None:
+def health_block(health_monitor: "DeviceHealthMonitor | None", irrigator: "Irrigator") -> GateBlock | None:
     """Device health: a blocking alarm in the monitor's cache (none wired → never blocks)."""
     if health_monitor is None:
         return None

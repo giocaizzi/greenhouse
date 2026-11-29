@@ -813,6 +813,9 @@
             class="irr-controls__form">
         <label for="irr-mins-2" class="visually-hidden">Minutes</label>
         <input id="irr-mins-2" type="number" name="minutes" placeholder="min" min="1" class="irr-controls__num" aria-label="Minutes">
+        <label class="irr-controls__force" title="Start despite a device-health alarm (no water, rain, offline); logged as a warning">
+          <input type="checkbox" name="force" value="on"> Force
+        </label>
         <button type="submit" class="btn-sm">
           <svg class="icon icon--xs"><use href="/static/icons/sprite.svg#i-play"></use></svg>
           Start

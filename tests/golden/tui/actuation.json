@@ -159,6 +159,7 @@
     "POST",
     "/api/v1/irrigators/1/start",
     {
+     "force": false,
      "minutes": null
     }
    ]

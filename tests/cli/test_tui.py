@@ -1818,9 +1818,30 @@ class TestExactRequests:
             assert writes(log)[0] == (
                 "POST",
                 f"/api/v1/irrigators/{screen.summary.irrigator_id}/start",
-                {"minutes": None},
+                {"minutes": None, "force": False},
             )
             assert ("start", screen.summary.irrigator_id, None) in wiring.irrigator.calls
+
+        self._open(http, log, 1, body)
+
+    def test_water_now_force_box_sends_force(self, greenhouse: tuple[TestClient, FakeDeviceWiring]) -> None:
+        """Ticking Force in the water-now dialog asks the server to override the device-health gate."""
+        http, _ = greenhouse
+        log: list[RequestLog] = []
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            assert screen.summary is not None
+            await pilot.press("w")
+            await pilot.pause(0)
+            tui.screen.query_one("#minutes", Input).value = "2"
+            tui.screen.query_one("#force", Checkbox).value = True
+            await pilot.click("#start")
+            await _settle(pilot, tui)
+            assert writes(log)[0] == (
+                "POST",
+                f"/api/v1/irrigators/{screen.summary.irrigator_id}/start",
+                {"minutes": 2, "force": True},
+            )
 
         self._open(http, log, 1, body)
 

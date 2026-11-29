@@ -3,7 +3,8 @@
 Both front doors (``POST /api/v1/irrigators/{id}/start|stop|log-manual`` and
 the web ``/irrigators/{id}/start|stop|log-manual`` actions) call these
 functions, so a manual action always gets the same rails no matter where it
-came from: per-day caps, the global dry-run refusal, the post-watering leak
+came from: the device-health gate (``force`` overrides it, on the record), per-day caps,
+the global dry-run refusal, the post-watering leak
 check, the dry-run pump watcher, the event row, and the notification. Stops are never refused. A manual log
 (no hardware) is recorded as a ``start`` row so cooldown, caps and learning
 count it like any other run.
@@ -26,6 +27,7 @@ from greenhouse_core.models import (
     Irrigator,
 )
 from greenhouse_core.repository import IrrigationRepository
+from greenhouse_server.services.actuation_gates import health_block
 from greenhouse_server.services.caps import daily_cap_violation
 from greenhouse_server.services.irrigation import start_device, stop_unrecorded_start
 from greenhouse_server.services.irrigation_jobs import (
@@ -39,9 +41,11 @@ from greenhouse_server.services.pump_watcher_jobs import schedule_pump_watcher
 
 if TYPE_CHECKING:
     from greenhouse_core.devices import AbstractIrrigatorAdapter
+    from greenhouse_server.services.health_monitor import DeviceHealthMonitor
 
 
 DRY_RUN_REFUSED_DETAIL = "global dry run is on: irrigator not started"
+HEALTH_GATE_OVERRIDDEN_ACTIVITY_CODE = "health_gate_overridden"
 MINUTES_TOO_SMALL_DETAIL = "minutes must be at least 1"
 START_NOT_RECORDED_DETAIL = "the start could not be recorded, so the irrigator was stopped again"
 
@@ -51,7 +55,7 @@ class ManualActionError(Exception):
 
     Attributes:
         status_code: HTTP status the JSON API responds with (422 bad
-            minutes, 409 caps or global dry run, 503 no registry / unknown
+            minutes, 409 device health, caps or global dry run, 503 no registry / unknown
             model, 502 device failure, 500 start not recorded).
         detail: Human-readable reason.
     """
@@ -169,25 +173,72 @@ def _record_leak_check_plan(
 
 @dataclass(frozen=True, slots=True)
 class ManualStart:
-    """A hand-started run: its optional duration and the front door it came through."""
+    """A hand-started run: its optional duration, the front door it came through, and the health override."""
 
     minutes: int | None  # None: the device timer decides how long it runs
     via: str  # ``"API"`` or ``"web UI"``, for the event note
+    force: bool = False  # break-glass: start despite a device-health block (caps and dry run still apply)
 
 
-def manual_start(
+def _refuse_malformed(registry: DeviceRegistry | None, run: ManualStart) -> None:
+    """Refuse what no gate could start: minutes below 1 (422; the API schema refuses it first), no registry (503)."""
+    if run.minutes is not None and run.minutes < 1:
+        raise ManualActionError(422, MINUTES_TOO_SMALL_DETAIL)
+    if registry is None:  # checked before the caps, as the API always has
+        raise ManualActionError(503, "No device registry (missing Tuya credentials)")
+
+
+def _health_gate(health_monitor: "DeviceHealthMonitor | None", irrigator: Irrigator, run: ManualStart) -> list[str]:
+    """Refuse a start the device-health gate holds, unless ``run.force``; returns the alarms overridden.
+
+    The same first gate as the automatic pipeline (:func:`.actuation_gates.health_block`): an open
+    NO_WATER / RAIN / OFFLINE alarm is a real-world reason not to run the pump, whoever asks.
+
+    Raises:
+        ManualActionError: 409 naming the alarms when the gate holds and ``force`` is off.
+    """
+    block = health_block(health_monitor, irrigator)
+    if block is None:
+        return []
+    alarms = block.blocking_alarms or []
+    if not run.force:
+        detail = f"device health blocks the start: {', '.join(alarms)} on '{irrigator.name}' (force=true overrides)"
+        raise ManualActionError(409, detail)
+    return alarms
+
+
+def _record_health_override(
+    repo: IrrigationRepository, irrigator: Irrigator, run: ManualStart, alarms: list[str]
+) -> None:
+    """Leave the warning row a forced start owes (the caller commits it with the ``start`` event)."""
+    repo.add_activity_event(
+        source=SOURCE_IRRIGATION,
+        entity_type=ENTITY_IRRIGATOR,
+        entity_id=irrigator.id,
+        code=HEALTH_GATE_OVERRIDDEN_ACTIVITY_CODE,
+        message=f"device health gate overridden: manual start on '{irrigator.name}' via {run.via} "
+        f"despite {', '.join(alarms)}",
+        severity="warning",
+        payload={"irrigator_id": irrigator.id, "blocking_alarms": alarms, "minutes": run.minutes, "via": run.via},
+    )
+
+
+def manual_start(  # noqa: PLR0913 — the run plus the five collaborators it is checked against and acts through
     repo: IrrigationRepository,
     registry: DeviceRegistry | None,
     notifier: NtfyClient | None,
     irrigator: Irrigator,
     run: ManualStart,
+    *,
+    health_monitor: "DeviceHealthMonitor | None",
 ) -> str:
     """Start ``irrigator`` by hand, with every manual-start safety rail.
 
-    Order: registry → caps check → adapter → global dry-run refusal → device start → ``start`` event
-    and the leak-check marker (committed) → leak check (due after the run plus settle time; skipped
+    Order: registry → device-health gate (``run.force`` overrides it, with a warning activity row)
+    → caps check → adapter → global dry-run refusal → device start → ``start`` event and the
+    leak-check marker (committed) → leak check (due after the run plus settle time; skipped
     without a duration) → dry-run watcher (only with a duration — it needs a deadline) →
-    notification. A
+    notification. The gates run in the automatic pipeline's order. A
     failed device start records nothing, matching the JSON API. Commits because
     the ``start`` event must be durable before the side effects that follow it
     (the watcher job, which runs in its own session, and the notification).
@@ -197,23 +248,24 @@ def manual_start(
         registry: Device registry, or None when Tuya credentials are missing.
         notifier: ntfy client, or None when notifications are unconfigured.
         irrigator: Irrigator to start.
-        run: The optional run duration and the front door for the event note.
+        run: The optional run duration, the front door for the event note, and ``force``.
+        health_monitor: Device-health cache, or None when not wired (the gate then never holds).
 
     Returns:
         The adapter's success message.
 
     Raises:
-        ManualActionError: 422 ``minutes`` below 1, 409 caps or global dry run, 503 no registry /
-            unknown model, 502 device failure, 500 the start could not be recorded (the pump was
-            stopped again).
+        ManualActionError: 422 ``minutes`` below 1, 409 device health (without ``force``), caps or
+            global dry run, 503 no registry / unknown model, 502 device failure, 500 the start could
+            not be recorded (the pump was stopped again).
     """
-    if run.minutes is not None and run.minutes < 1:  # the API schema refuses these first; the web form lands here
-        raise ManualActionError(422, MINUTES_TOO_SMALL_DETAIL)
-    if registry is None:  # checked before the caps, as the API always has
-        raise ManualActionError(503, "No device registry (missing Tuya credentials)")
+    _refuse_malformed(registry, run)
+    overridden = _health_gate(health_monitor, irrigator, run)
     check_rate_limits(repo, irrigator.cluster_id, irrigator.id, run.minutes)
     adapter = _adapter(registry, irrigator)
     _refuse_if_dry_run(repo, irrigator, run.minutes, via=run.via)
+    if overridden:
+        _record_health_override(repo, irrigator, run, overridden)
 
     irrigator_id = irrigator.id  # read before any write can fail
     success, output = start_device(adapter, irrigator, run.minutes)

@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from greenhouse_core.models import parse_device_config
 from greenhouse_server.deps import (
     DeviceRegistryDep,
+    HealthMonitorDep,
     NtfyNotifierDep,
     RepoDep,
     require_cluster,
@@ -82,10 +83,11 @@ class _EditIrrigatorForm:
 
 @dataclass(frozen=True, slots=True)
 class _StartForm:
-    """``POST /irrigators/{irrigator_id}/start``: an optional duration (blank: the device timer decides)."""
+    """``POST /irrigators/{irrigator_id}/start``: an optional duration (blank: the device timer decides), ``force``."""
 
     irrigator_id: Annotated[int, Path()]
     minutes: Annotated[str, Form()] = ""
+    force: Annotated[str, Form()] = ""  # checkbox: "on" when ticked, absent otherwise
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,20 +253,23 @@ def _action_result(request: Request, action: str, run: Callable[[], str]) -> HTM
 
 
 @router.post("/irrigators/{irrigator_id}/start")
-def start_irrigator(
+def start_irrigator(  # noqa: PLR0913 — one parameter per injected dependency: FastAPI reads them from the signature
     request: Request,
+    *,
     repo: RepoDep,
     registry: DeviceRegistryDep,
     notifier: NtfyNotifierDep,
+    health_monitor: HealthMonitorDep,
     form: Annotated[_StartForm, Depends()],
 ) -> Response:
     """Manually start an irrigator and render the action result (HTMX fragment)."""
-    # Same code path as POST /api/v1/irrigators/{id}/start: caps, dry-run
-    # watcher, event row and notification.
+    # Same code path as POST /api/v1/irrigators/{id}/start: device-health gate (force overrides),
+    # caps, dry-run watcher, event row and notification.
     irr = require_irrigator(repo, form.irrigator_id)
     mins = parsed_or_400(form.minutes, int, error="Invalid minutes")
+    run = ManualStart(mins, via="web UI", force=form.force.strip().lower() in {"true", "on", "1"})
     return _action_result(
-        request, "start", lambda: manual_start(repo, registry, notifier, irr, ManualStart(mins, via="web UI"))
+        request, "start", lambda: manual_start(repo, registry, notifier, irr, run, health_monitor=health_monitor)
     )
 
 

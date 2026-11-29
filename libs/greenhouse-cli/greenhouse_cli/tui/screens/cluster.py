@@ -395,11 +395,15 @@ class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 19 action_*/on_* handl
             return
         irrigator_id, name = irrigator
 
-        def _after(minutes: int | None) -> None:
-            if minutes is None:
+        def _after(choice: tuple[int, bool] | None) -> None:
+            if choice is None:
                 return
+            minutes, force = choice
             self.run_worker(
-                self.act(lambda c: c.start_irrigator(irrigator_id, minutes or None), lambda r: r.get("message", "")),
+                self.act(
+                    lambda c: c.start_irrigator(irrigator_id, minutes or None, force=force),
+                    lambda r: r.get("message", ""),
+                ),
                 group="act",
             )
 
