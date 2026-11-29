@@ -46,13 +46,14 @@ from sqlalchemy.orm import Session
 from golden import FROZEN_INSTANT, FROZEN_TS, assert_golden_json, install_offline_weather
 from greenhouse_core.constants import LEAK_ALERT_CODE, LEAK_CHECK_SETTLE_SECONDS
 from greenhouse_core.devices.health import DeviceHealthState, HealthAlarm
-from greenhouse_core.logic.decision import IrrigationDecision
-from greenhouse_core.models import ENTITY_SENSOR, SOURCE_LEAK, Base
+from greenhouse_core.logic.decision import Action, IrrigationDecision
+from greenhouse_core.models import ENTITY_SENSOR, SOURCE_LEAK, TRIGGERED_BY_AUTO, Base
 from greenhouse_core.repository import IrrigationRepository
 from greenhouse_server.deps import get_device_gateway, get_device_registry, get_weather_client
 from greenhouse_server.scheduler import scheduler as bg_scheduler
 from greenhouse_server.scheduler import start_scheduler, stop_scheduler
 from greenhouse_server.services import irrigation as irrigation_mod
+from greenhouse_server.services.decision_audit import restore_decision_log
 from greenhouse_server.services.health_monitor import DeviceHealthMonitor
 from greenhouse_server.services.vacation import cluster_budgets, vacation_days
 from server.conftest import _make_stubbed_app
@@ -1333,6 +1334,33 @@ def test_check_cluster_crash_after_the_decision_keeps_its_row(
     rows = pipeline.db_rows()
     assert [(d["action"], d["actuated"]) for d in rows["decision_logs"]] == [("skip", False)]
     assert rows["activity_events"] == []  # the rest of the evaluation stays rolled back
+
+
+def test_restore_decision_log_rewrites_only_a_persisted_decision(pipeline: Pipeline) -> None:
+    """A decision the engine never persisted (no row id) gets no row; a persisted one gets a fresh unactuated row."""
+    pipeline.seed_cluster(soil=88.0)
+    pipeline.mark()
+
+    def decision(log_id: int | None) -> IrrigationDecision:
+        made = IrrigationDecision(
+            cluster_id=1,
+            evaluated_at=FROZEN_TS,
+            action=Action.SKIP,
+            duration_minutes=0,
+            interval_hours=6,
+            confidence=0.9,
+        )
+        made.decision_log_id = log_id
+        return made
+
+    unpersisted, persisted = decision(None), decision(41)
+    with pipeline.repo() as repo:
+        restore_decision_log(repo, unpersisted, triggered_by=TRIGGERED_BY_AUTO)
+        restore_decision_log(repo, persisted, triggered_by=TRIGGERED_BY_AUTO)
+    rows = pipeline.db_rows()["decision_logs"]
+    assert [(d["action"], d["actuated"], d["triggered_by"]) for d in rows] == [("skip", False, "auto")]
+    assert unpersisted.decision_log_id is None
+    assert persisted.decision_log_id == rows[0]["id"]
 
 
 def test_manual_start_refuses_an_unhealthy_irrigator(pipeline: Pipeline) -> None:
