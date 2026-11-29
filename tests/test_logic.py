@@ -1147,3 +1147,23 @@ def test_soil_trend_is_per_sensor_and_the_fastest_drying_sensor_drives(
     trends = analyze_historical_trends(tmp_db, cid)
 
     assert (trends.soil_moisture_trend, trends.soil_moisture_delta) == ("declining", -8.0)
+
+
+def test_a_stale_sensor_does_not_drive_the_soil_trend(
+    tmp_db: IrrigationRepository, frozen_clock: time_machine.Traveller
+) -> None:
+    """A sensor whose newest soil reading is older than SENSOR_READING_STALE_SECONDS neither drives nor vetoes.
+
+    The probe fell 80 → 60 and then went silent 36 h ago: its own halves still read as a
+    steep decline, but it is not current (invariant 2), so it sets no trend.
+    """
+    del frozen_clock  # side-effect fixture (the clock is frozen)
+    now = int(time.time())
+    cid = tmp_db.add_cluster(FAKE_CLUSTER_NAME)
+    sid = tmp_db.add_sensor(cluster_id=cid, tuya_device_id="fake_trend_stale", name="P", sensor_type="x", config={})
+    for step, soil in enumerate((80.0, 80.0, 60.0, 60.0)):
+        tmp_db.add_sensor_reading(sensor_id=sid, timestamp=now - (39 - step) * 3600, soil_moisture=soil)
+
+    trends = analyze_historical_trends(tmp_db, cid, now=now)
+
+    assert trends.soil_moisture_trend is None

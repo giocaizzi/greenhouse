@@ -282,7 +282,7 @@ class IrrigationLogic:
         rules agree on the season around a month boundary.
         """
         snapshot = get_recent_sensor_data(self.db, cluster_id, hours=SNAPSHOT_LOOKBACK_HOURS, now=evaluated_at)
-        trends = analyze_historical_trends(self.db, cluster_id)
+        trends = analyze_historical_trends(self.db, cluster_id, now=evaluated_at)
         light_month = local_now(evaluated_at, self._tz_name()).month
         stress = detect_stress_conditions(self.db, self.plant_db, cluster_id, snapshot, trends, month=light_month)
         self._attach_learning_alerts(cluster_id, stress)

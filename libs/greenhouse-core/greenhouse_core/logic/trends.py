@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import statistics
+import time
 from typing import TYPE_CHECKING, cast
 
 from greenhouse_core.constants import (
@@ -10,6 +11,7 @@ from greenhouse_core.constants import (
     CADENCE_LOW_AVG_MINUTES,
     CADENCE_LOW_EVENTS_PER_DAY,
     CADENCE_WINDOW_DAYS,
+    SENSOR_READING_STALE_SECONDS,
     TREND_LOOKBACK_HOURS,
     TREND_MIN_READINGS,
     TREND_MOISTURE_THRESHOLD,
@@ -73,16 +75,28 @@ def _temperature_trend(first: Sequence[CleanedReading], second: Sequence[Cleaned
     return "stable"
 
 
-def _apply_reading_trends(trends: Trends, series: list[list[CleanedReading]]) -> None:
-    """Judge the soil trend per sensor (the fastest-drying one drives) and the air temperature pooled.
+def _is_current(readings: Sequence[CleanedReading], fresh_since: int) -> bool:
+    """Whether the sensor's newest soil reading is current (not older than SENSOR_READING_STALE_SECONDS)."""
+    newest = max((r.timestamp for r in readings if r.soil_moisture is not None), default=None)
+    return newest is not None and newest >= fresh_since
+
+
+def _apply_reading_trends(trends: Trends, series: list[list[CleanedReading]], fresh_since: int) -> None:
+    """Judge the soil trend per sensor (the fastest-drying one drives); keep the temperature trend pooled.
 
     Pooling soil across sensors would read a wet probe going silent (or a moved
-    one) as a decline of the cluster, and a steep one feeds critical stress.
+    one) as a decline of the cluster, and a steep one feeds critical stress. A soil
+    trend needs TREND_MIN_READINGS of the sensor's own readings and a current newest
+    soil reading: a stale sensor neither drives nor vetoes (invariant 2), like in
+    the snapshot. The temperature trend stays pooled over every sensor's readings
+    (air temperature is cluster-wide), including sensors under TREND_MIN_READINGS.
     """
     moisture = [
         delta_label
         for readings in series
-        if len(readings) >= TREND_MIN_READINGS and (delta_label := _moisture_trend(*_halves(readings))) is not None
+        if len(readings) >= TREND_MIN_READINGS
+        and _is_current(readings, fresh_since)
+        and (delta_label := _moisture_trend(*_halves(readings))) is not None
     ]
     if moisture:
         trends.soil_moisture_delta, trends.soil_moisture_trend = min(moisture, key=lambda m: m[0])
@@ -111,12 +125,18 @@ def _apply_cadence_flags(trends: Trends, events: Sequence[IrrigationEvent]) -> N
         trends.irrigation_frequency_high = True
 
 
-def analyze_historical_trends(db: IrrigationRepository, cluster_id: int) -> Trends:
-    """Detect 48h moisture/temperature trends and 7d irrigation cadence."""
+def analyze_historical_trends(db: IrrigationRepository, cluster_id: int, *, now: int | None = None) -> Trends:
+    """Detect 48h moisture/temperature trends and 7d irrigation cadence.
+
+    ``now`` (default: the wall clock) dates each sensor's newest soil reading; a
+    sensor whose newest one is older than SENSOR_READING_STALE_SECONDS sets no soil trend.
+    """
     trends = Trends()
+    now_ts = now if now is not None else int(time.time())
 
     sensors = db.get_sensors_in_cluster(cluster_id)
-    _apply_reading_trends(trends, _clean_series(db, sensors, hours=TREND_LOOKBACK_HOURS))
+    series = _clean_series(db, sensors, hours=TREND_LOOKBACK_HOURS)
+    _apply_reading_trends(trends, series, now_ts - SENSOR_READING_STALE_SECONDS)
 
     irrigator = db.get_irrigator_for_cluster(cluster_id)
     if irrigator is not None:

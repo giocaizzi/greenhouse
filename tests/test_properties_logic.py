@@ -559,7 +559,9 @@ def test_analyze_historical_trends_labels_are_consistent(
         for sid, s in enumerate(sensor_series, start=1)
     }
 
-    trends = analyze_historical_trends(_as_repo(FakeRepo(readings=readings, events=events, irrigator=has_irrigator)), 1)
+    # Judged at the end of the generated 48 h timeline, so recent series are current and older ones stale.
+    repo = _as_repo(FakeRepo(readings=readings, events=events, irrigator=has_irrigator))
+    trends = analyze_historical_trends(repo, 1, now=48 * 3600)
 
     assert trends.soil_moisture_trend in (None, "declining", "rising", "stable")
     assert trends.temperature_trend in (None, "rising", "falling", "stable")

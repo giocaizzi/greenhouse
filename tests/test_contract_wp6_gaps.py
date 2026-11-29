@@ -459,7 +459,9 @@ def _trend_rows(first: float, second: float, field: str) -> list[SimpleNamespace
 )
 def test_moisture_trend_threshold_is_strict(second: float, label: str) -> None:
     """The moisture trend label changes only strictly past its threshold."""
-    trends = analyze_historical_trends(_as_repo(_TrendRepo(_trend_rows(40.0, second, "soil_moisture"))), 1)
+    rows = _trend_rows(40.0, second, "soil_moisture")
+    # Judged at the fake series' own time: its newest reading is current (a stale one sets no trend).
+    trends = analyze_historical_trends(_as_repo(_TrendRepo(rows)), 1, now=rows[-1].timestamp)
     assert trends.soil_moisture_trend == label
     assert trends.soil_moisture_delta == second - 40.0
 
