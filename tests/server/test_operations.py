@@ -1,6 +1,6 @@
 """Functional tests for operation endpoints (irrigate, monitor, check, stats, etc.)."""
 
-import datetime as _dt
+import datetime as dt
 from http import HTTPStatus
 
 import pytest
@@ -37,7 +37,7 @@ class TestIrrigate:
 
     def test_irrigate_blocked_by_quiet_hours(self, seeded_client: TestClient) -> None:
         """When quiet hours cover the current time, /irrigate returns SKIP with QUIET_HOURS."""
-        hour = _dt.datetime.now(_dt.UTC).hour
+        hour = dt.datetime.now(dt.UTC).hour
         end = (hour + 1) % 24
         if end == hour:
             end = (end + 1) % 24
@@ -52,7 +52,7 @@ class TestIrrigate:
 
     def test_irrigate_force_bypasses_quiet_hours(self, seeded_client: TestClient) -> None:
         """``force=true`` runs the engine; the decision logs the override warning."""
-        hour = _dt.datetime.now(_dt.UTC).hour
+        hour = dt.datetime.now(dt.UTC).hour
         end = (hour + 1) % 24
         if end == hour:
             end = (end + 1) % 24

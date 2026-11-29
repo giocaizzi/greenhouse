@@ -4,7 +4,7 @@
  Irrigation configuration
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --help          Show this message and exit.                                                      │
+│ --help        <bool>  Show this message and exit.                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Commands ───────────────────────────────────────────────────────────────────────────────────────╮
 │ set        Patch a cluster's irrigation config. Omitted options are left unchanged.              │

@@ -10,10 +10,10 @@
 │ *    id      <int>  Sensor ID [required]                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --cluster                    <int>  Cluster the sensor belongs to [required]                  │
-│    --plant-id                   <int>  Plant the sensor now measures                             │
-│    --detach      --no-detach           Detach the sensor from its plant instead                  │
-│                                        [default: no-detach]                                      │
-│    --at                         <int>  When it was moved (Unix seconds, default now)             │
-│    --help                              Show this message and exit.                               │
+│ *  --cluster                    <int>   Cluster the sensor belongs to [required]                 │
+│    --plant-id                   <int>   Plant the sensor now measures                            │
+│    --detach      --no-detach    <bool>  Detach the sensor from its plant instead                 │
+│                                         [default: no-detach]                                     │
+│    --at                         <int>   When it was moved (Unix seconds, default now)            │
+│    --help                       <bool>  Show this message and exit.                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -4,6 +4,6 @@
  Show the merged config: each field's resolved value and its source layer.
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --cluster        <int>  Cluster ID [required]                                                 │
-│    --help                  Show this message and exit.                                           │
+│ *  --cluster        <int>   Cluster ID [required]                                                │
+│    --help           <bool>  Show this message and exit.                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -19,5 +19,5 @@
 │    --soil-target         <str>    The plant's own soil band "min-max" %, e.g. 30-50 (overrides   │
 │                                   the plant DB)                                                  │
 │    --notes               <str>                                                                   │
-│    --help                         Show this message and exit.                                    │
+│    --help                <bool>   Show this message and exit.                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

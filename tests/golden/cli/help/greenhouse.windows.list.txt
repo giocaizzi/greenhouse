@@ -4,6 +4,6 @@
  List configured windows for a cluster. Empty list = every hour allowed (quiet hours still apply).
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --cluster        <int>  Cluster ID [required]                                                 │
-│    --help                  Show this message and exit.                                           │
+│ *  --cluster        <int>   Cluster ID [required]                                                │
+│    --help           <bool>  Show this message and exit.                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

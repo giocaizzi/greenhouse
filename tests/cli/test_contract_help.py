@@ -138,9 +138,32 @@ def _jsonable(value: object) -> object:
     return f"<{type(value).__name__}:{value!r}>"
 
 
+_CLICK_TYPE_NAMES = {"bool": "boolean", "int": "int", "float": "float", "str": "str"}
+_CLICK_TYPE_CLASSES = {
+    "bool": "BoolParamType",
+    "int": "IntParamType",
+    "float": "FloatParamType",
+    "str": "StringParamType",
+}
+_CLICK_RANGE_CLASSES = {"int": "IntRange", "float": "FloatRange"}
+
+
+def _click_type(param: Parameter) -> tuple[str, str]:
+    """Return the Click-era ``(name, class name)`` of a parameter's type.
+
+    typer 0.29 validates with Pydantic and no longer exposes Click's ``.type``; the golden keeps
+    the historical Click vocabulary, derived from the bare annotation and the numeric bounds.
+    """
+    bare = cast("Any", param).bare_type()
+    ranged = getattr(param, "min", None) is not None or getattr(param, "max", None) is not None
+    if ranged and bare in _CLICK_RANGE_CLASSES:
+        return f"{bare} range", _CLICK_RANGE_CLASSES[bare]
+    return _CLICK_TYPE_NAMES.get(bare, bare), _CLICK_TYPE_CLASSES.get(bare, bare)
+
+
 def describe_param(param: Parameter) -> dict[str, Any]:
     """Describe one click parameter (name, kind, type, default, flags) as JSON."""
-    ptype = param.type
+    type_name, type_class = _click_type(param)
     return {
         "name": param.name,
         "kind": param.param_type_name,
@@ -148,10 +171,10 @@ def describe_param(param: Parameter) -> dict[str, Any]:
         "secondary_opts": list(param.secondary_opts),
         "default": _jsonable(param.default),
         "required": param.required,
-        "type": getattr(ptype, "name", type(ptype).__name__),
-        "type_class": type(ptype).__name__,
-        "min": _jsonable(getattr(ptype, "min", None)),
-        "max": _jsonable(getattr(ptype, "max", None)),
+        "type": type_name,
+        "type_class": type_class,
+        "min": _jsonable(getattr(param, "min", None)),
+        "max": _jsonable(getattr(param, "max", None)),
         "envvar": _jsonable(param.envvar),
         "is_flag": getattr(param, "is_flag", False),
         "multiple": param.multiple,

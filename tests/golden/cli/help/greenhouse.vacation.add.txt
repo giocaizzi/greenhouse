@@ -10,9 +10,9 @@
  notes: Optional free-text notes.
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --starts-at        <int>  Window start as Unix timestamp (seconds) [required]                 │
-│ *  --ends-at          <int>  Window end as Unix timestamp (seconds) [required]                   │
-│    --email            <str>  Contact email to surface in alerts                                  │
-│    --notes            <str>  Free-text notes                                                     │
-│    --help                    Show this message and exit.                                         │
+│ *  --starts-at        <int>   Window start as Unix timestamp (seconds) [required]                │
+│ *  --ends-at          <int>   Window end as Unix timestamp (seconds) [required]                  │
+│    --email            <str>   Contact email to surface in alerts                                 │
+│    --notes            <str>   Free-text notes                                                    │
+│    --help             <bool>  Show this message and exit.                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

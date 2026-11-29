@@ -7,9 +7,9 @@
 │ *    id      <int>  Sensor ID [required]                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --cluster                    <int>  Cluster the sensor belongs to [required]                  │
-│    --purge        --no-purge           Hard-delete an already archived row (irreversible)        │
-│                                        [default: no-purge]                                       │
-│    --yes      -y                       Skip confirmation prompt                                  │
-│    --help                              Show this message and exit.                               │
+│ *  --cluster                    <int>   Cluster the sensor belongs to [required]                 │
+│    --purge        --no-purge    <bool>  Hard-delete an already archived row (irreversible)       │
+│                                         [default: no-purge]                                      │
+│    --yes      -y                <bool>  Skip confirmation prompt                                 │
+│    --help                       <bool>  Show this message and exit.                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
