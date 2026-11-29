@@ -72,6 +72,34 @@ class TestGetIrrigationStats:
         assert stats["total_events"] == 0
         assert stats["total_duration_minutes"] == 0
 
+    def test_a_failed_start_is_an_event_not_an_irrigation(self, tmp_db: IrrigationRepository) -> None:
+        """An ``attempted`` row carries the decision's duration, but no water ran: it is not an irrigation."""
+        cluster_id = tmp_db.add_cluster(FAKE_CLUSTER_NAME)
+        irrigator_id = tmp_db.add_irrigator(
+            cluster_id=cluster_id,
+            tuya_device_id=FAKE_DEVICE_ID,
+            name=FAKE_IRRIGATOR_NAME,
+            irrigator_type="rainpoint.ik10pw",
+            config={},
+        )
+        now = int(time.time())
+        for action, offset in ((EventAction.START, 3600), (EventAction.ATTEMPTED, 1800)):
+            tmp_db.add_irrigation_event(
+                irrigator_id=irrigator_id,
+                action=action,
+                triggered_by=TriggeredBy.AUTO,
+                duration_minutes=2,
+                timestamp=now - offset,
+            )
+
+        stats = get_irrigation_stats(tmp_db, cluster_id, days=7)
+        assert "error" not in stats
+        assert stats["total_events"] == EVENTS_LOGGED
+        assert dict(stats["events_by_type"]) == {"start": 1, "attempted": 1}
+        assert [i["timestamp"] for i in stats["irrigations"]] == [now - 3600]
+        assert stats["total_duration_minutes"] == 2  # noqa: PLR2004 — the one successful start
+        assert stats["frequency_per_day"] == pytest.approx(1 / 7)
+
 
 class TestStatsWithoutEvents:
     """``get_irrigation_stats`` when the irrigator has no events."""

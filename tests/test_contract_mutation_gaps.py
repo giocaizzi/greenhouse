@@ -36,7 +36,7 @@ from greenhouse_core.learning.models import Alert, PlantProfile
 from greenhouse_core.learning.profiling import compute_sensor_response, get_plant_profile
 from greenhouse_core.logic.cleaning import clean_readings
 from greenhouse_core.logic.timing import is_within_quiet_hours, local_now
-from greenhouse_core.models import ActivitySource, EventAction, TriggeredBy
+from greenhouse_core.models import ActivitySource, EntityType, EventAction, TriggeredBy
 from greenhouse_core.utils import effective_light_threshold
 
 if TYPE_CHECKING:
@@ -377,6 +377,36 @@ def test_upsert_alert_refreshes_severity(repo: IrrigationRepository) -> None:
     repo.upsert_alert("gap:sev", ActivitySource.HEALTH, "gap_code", "Old", "old msg", severity="warning")
     row = repo.upsert_alert("gap:sev", ActivitySource.HEALTH, "gap_code", "New", "new msg", severity="critical")
     assert (row.severity, row.title, row.message, row.occurrence_count) == ("critical", "New", "new msg", 2)
+
+
+def test_reopening_an_alert_rehomes_it_and_clears_the_acknowledgement(repo: IrrigationRepository) -> None:
+    """A resolved plant alert raised again after the plant moved reopens under the new cluster, unacknowledged."""
+    old_cluster, new_cluster = repo.add_cluster("Old"), repo.add_cluster("New")
+    plant_id = repo.add_plant(old_cluster, "Monstera deliciosa")
+    alert = repo.upsert_alert(
+        "gap:plant", ActivitySource.MAINTENANCE, "gap_code", "T", "m", cluster_id=old_cluster, plant_id=plant_id
+    )
+    repo.acknowledge_alert(alert.id)
+    repo.resolve_alert(alert.id)
+    repo.move_plant(plant_id, new_cluster)
+
+    row = repo.upsert_alert(
+        "gap:plant", ActivitySource.MAINTENANCE, "gap_code", "T", "m", cluster_id=new_cluster, plant_id=plant_id
+    )
+    assert (row.id, row.status, row.cluster_id, row.plant_id) == (alert.id, "open", new_cluster, plant_id)
+    assert (row.acknowledged_at, row.resolved_at) == (None, None)
+    assert [a.id for a in repo.list_alerts(cluster_id=new_cluster)] == [alert.id]
+
+
+def test_reopening_an_alert_takes_the_entity_it_is_raised_for(repo: IrrigationRepository) -> None:
+    """A resolved alert raised again for another entity reopens on that entity, not the old one."""
+    cluster = repo.add_cluster("Entity")
+    key = ("gap:entity", ActivitySource.MAINTENANCE, "gap_code", "T", "m")
+    alert = repo.upsert_alert(*key, cluster_id=cluster, entity_type=EntityType.CLUSTER, entity_id=cluster)
+    repo.resolve_alert(alert.id)
+
+    row = repo.upsert_alert(*key, cluster_id=cluster, entity_type=EntityType.SENSOR, entity_id=7)
+    assert (row.id, row.status, row.entity_type, row.entity_id) == (alert.id, "open", "sensor", 7)
 
 
 def test_readings_around_puts_the_event_instant_in_both_windows(repo: IrrigationRepository) -> None:

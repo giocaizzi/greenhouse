@@ -172,6 +172,22 @@ def test_the_key_refresh_is_rate_limited_per_device(lan: Lan, frozen_clock: time
     assert lan.lookups() == 3  # noqa: PLR2004 — the first device's budget is back after one interval
 
 
+def test_a_cold_key_miss_is_rate_limited_per_device(lan: Lan, frozen_clock: time_machine.Traveller) -> None:
+    """No stored or cached key and none in the Cloud: one lookup per device per interval, not one per call."""
+    lan.cloud.set("getdevices", [{"id": "someone-else", "key": "nope"}])
+    config = {"device_ip": FAKE_DEVICE_IP}
+    for _ in range(3):
+        assert lan.gateway.resolve_local_key(FAKE_DEVICE_ID, config) is None
+    assert lan.lookups() == 1
+
+    lan.gateway.resolve_local_key(FAKE_DEVICE_ID_2, config)
+    assert lan.lookups() == 2  # noqa: PLR2004 — the second device's own lookup
+
+    frozen_clock.shift(LOCAL_KEY_REFRESH_INTERVAL_SECONDS)
+    lan.gateway.resolve_local_key(FAKE_DEVICE_ID, config)
+    assert lan.lookups() == 3  # noqa: PLR2004 — the first device's budget is back after one interval
+
+
 @pytest.mark.parametrize(
     "answer",
     [RuntimeError("cloud down"), {"success": False, "msg": "sign invalid"}, [{"id": "someone-else", "key": "k"}]],

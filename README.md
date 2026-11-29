@@ -174,6 +174,7 @@ See [AGENTS.md](AGENTS.md) for full developer guide, package structure, and test
   - The engine judges each sensor's newest reading against its own plant's moisture band, and ignores a sensor whose newest reading is more than 4 h old. Critical water stress follows the plants' targets (a cactus is no longer dosed as an emergency at 28 %), and emergency runs (device water warning, critical stress, the no-sensor fallback) now obey irrigation windows and vacation budgets.
   - Time edges are exclusive: a start exactly 6 h ago no longer blocks, a leak hold ends exactly 24 h after its alert was last seen, and a vacation is over at its end time.
   - The CLI prints a clean `Error:` line (exit 1) for timeouts and malformed responses, and a bare command group (`greenhouse cluster`) prints its help and exits 0.
+  - A SQLite file database now runs in WAL mode, so the data directory also holds `irrigation.db-wal` and `irrigation.db-shm`. Back up with `sqlite3 .backup`, not a file copy: see [docs/runbook-database-backup.md](docs/runbook-database-backup.md).
 
 ## Releases
 

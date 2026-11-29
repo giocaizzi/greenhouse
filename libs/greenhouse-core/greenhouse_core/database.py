@@ -1,18 +1,48 @@
 """Database engine, session, and Alembic-backed schema initialisation."""
 
 from pathlib import Path
+from typing import Any
 
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import URL, Engine
 from sqlalchemy.orm import Session, sessionmaker
+
+from greenhouse_core.constants import SQLITE_BUSY_TIMEOUT_MS
 
 
 def create_db_engine(db_url: str) -> Engine:
-    """Create a SQLAlchemy engine from a database URL."""
-    return create_engine(db_url)
+    """Create a SQLAlchemy engine from a database URL.
+
+    A SQLite *file* gets WAL, a busy timeout and ``synchronous=NORMAL`` on every connection:
+    the server's request threads, scheduler jobs and pump watcher each hold their own
+    connection, and without them a reader waits on a writer and a second writer fails with
+    "database is locked". In-memory databases keep SQLite's defaults.
+    """
+    engine = create_engine(db_url)
+    if _is_sqlite_file(engine.url):
+        event.listen(engine, "connect", _tune_sqlite_file)
+    return engine
+
+
+def _is_sqlite_file(url: URL) -> bool:
+    """True for a SQLite URL naming a file, not ``:memory:`` or a ``mode=memory`` URI."""
+    if url.get_backend_name() != "sqlite":
+        return False
+    return url.database not in {None, "", ":memory:"} and url.query.get("mode") != "memory"
+
+
+def _tune_sqlite_file(dbapi_connection: Any, _record: object) -> None:  # noqa: ANN401 — the DBAPI connection is untyped
+    """Set the per-connection pragmas (``journal_mode=WAL`` persists in the file, the rest do not)."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}")
+        cursor.execute("PRAGMA journal_mode = WAL")
+        cursor.execute("PRAGMA synchronous = NORMAL")
+    finally:
+        cursor.close()
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:
