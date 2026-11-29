@@ -27,6 +27,7 @@ from server.conftest import _make_stubbed_app
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     import time_machine
     from fastapi import FastAPI
@@ -44,11 +45,16 @@ def lan(monkeypatch: pytest.MonkeyPatch, frozen_clock: time_machine.Traveller) -
 
 
 @pytest.fixture
-def wired_app(fake_tuya_env: None, lan: Lan, monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:
-    """An app whose real ``DeviceGateway`` (built by ``create_app``) talks to the fake Cloud and LAN."""
+def wired_app(fake_tuya_env: None, lan: Lan, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[FastAPI]:
+    """An app whose real ``DeviceGateway`` (built by ``create_app``) talks to the fake Cloud and LAN.
+
+    The database is a SQLite file, so the hook's background session gets its own connection as
+    on the real server. On the default shared in-memory connection, the caller's session closing
+    (a rollback) while the hook's thread wrote would undo that write on the same connection.
+    """
     del fake_tuya_env  # side-effect fixture (fake Tuya credentials in the environment)
     monkeypatch.setattr("greenhouse_core.devices.tinytuya.Cloud", lambda **_kwargs: lan.cloud)
-    application, engine = _make_stubbed_app(bypass_auth=True)
+    application, engine = _make_stubbed_app(bypass_auth=True, db_url=f"sqlite:///{tmp_path}/keys.db")
     yield application
     engine.dispose()
 
