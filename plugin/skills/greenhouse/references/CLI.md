@@ -187,9 +187,9 @@ A full-screen Textual dashboard for **humans at a terminal** — never invoke it
 
 It covers the whole API surface (a test asserts every `IrrigationClient` capability has a TUI entry point). Most writes go through a form or a dialog (`esc` cancels without sending anything), but **not all of them** — the real behavior, pinned by the TUI actuation golden:
 
-- **Yes/no confirmation:** check all (`c`, dashboard), stop all (`X`), cluster stop (`x`) and check (`c`), delete cluster (`D`), every row delete (`del`: plant, sensor, window, irrigator, vacation, ad-hoc scheduler job), scheduler **pause** and **resume** (`p`), plant-DB sync (`P`, cluster and system screens).
-- **Own dialog:** smart irrigate (`i`, dry-run preselected) and water now (`w`, optional minutes); create/edit/move/log-manual/config/preferences/global-defaults/vacation open a form.
-- **No dialog — runs on the key press:** sensor sync (`S`), plant health snapshot (`H`), alert acknowledge / resolve / re-scan (`k` / `v` / `y`), log out (`O`), and the stats CSV export (`E`, writes a local file; a non-CSV reply is an error toast).
+- **Yes/no confirmation:** check all (`c`, dashboard), stop all (`X`), cluster stop (`x`) and check (`c`), delete cluster (`D`), every row delete (`del`: plant and sensor — archived, not removed — window, irrigator, vacation, ad-hoc scheduler job), scheduler **pause** and **resume** (`p`), plant-DB sync (`P`, cluster and system screens), purge of an archived plant or sensor (`del` on the archive screen, irreversible).
+- **Own dialog:** smart irrigate (`i`, dry-run preselected) and water now (`w`, optional minutes); create/edit/move (plant, and the dated sensor move)/log-manual/config/preferences/global-defaults/vacation open a form.
+- **No dialog — runs on the key press:** sensor sync (`S`), plant health snapshot (`H`), alert acknowledge / resolve / re-scan (`k` / `v` / `y`), restore of an archived plant or sensor (`R` on the archive screen), log out (`O`), and the stats CSV export (`E`, writes a local file; a non-CSV reply is an error toast).
 
 Press `?` in the TUI for the live key list.
 
@@ -202,10 +202,13 @@ Press `?` in the TUI for the live key list.
 | `n`, `S`, `c`, `X` | dashboard | New cluster (form), sync sensors (no dialog), check all (confirm), **stop all** (confirm) |
 | `i` | cluster | Smart irrigate dialog (dry-run is preselected; skip-sync / force options) |
 | `w`, `x`, `c`, `L` | cluster | Water now (own dialog, manual start), stop (confirm), check (confirm), log a manual watering (form) |
-| `n` / `u` / `del` | cluster → Plants, Sensors, Windows | Add / edit / delete the selected row |
+| `n` / `u` / `del` | cluster → Plants, Sensors, Windows | Add / edit / delete the selected row (plants and sensors: archive it) |
 | `n` / `u` / `del` | cluster → Overview | Attach / edit / detach the irrigator |
 | `u` | cluster → Config | Edit the cluster's irrigation config (mode, duration, interval, irrigate automatically (`auto_run`), caps, quiet hours) |
-| `M`, `P` | cluster → Plants | Move plant to another cluster (form), refresh care data from the plant DB (confirm) |
+| `M` | cluster → Plants / Sensors | Move a plant to another cluster (form) / move a sensor to a plant or detach it, dated (form; time in the `timezone` preference, blank = now) |
+| `P` | cluster → Plants | Refresh care data from the plant DB (confirm) |
+| `A` | cluster | Open the archived plants and sensors |
+| `R`, `del`, `esc` | cluster → archive | Restore the selected row (no dialog), purge it for good (confirm, cannot be undone), back to the cluster |
 | `m`, `[` / `]` | cluster → Charts | Cycle soil / temp / humidity / light / overlay, shorter / longer range (3, 14, 30, 60, 90 days; default 3 days) |
 | `m` | cluster → Plants | Toggle the plant chart: 90-day health score ↔ 3-day soil moisture |
 | `e`, `D`, `E` | cluster | Edit cluster, delete cluster (confirm), export 30-day stats CSV to the current dir |
@@ -215,7 +218,7 @@ Press `?` in the TUI for the live key list.
 | `p`, `g` | settings | Edit preferences, edit global irrigation defaults |
 | `n` / `u` / `del`, `O` | settings | Add / edit / delete vacation windows, log out |
 
-Cluster tabs: Overview (plant garden, irrigator, decision trail, forecast), Charts (+ 7×24 heatmap), Plants, Sensors, Insights (care insights, needs-water monitor, 7-day stats, 14-day efficacy, learning report), Decisions, History, Windows, Config (effective config with inheritance source). System also lists device freshness and the data-quality report.
+Cluster tabs: Overview (plant garden, irrigator, decision trail, forecast), Charts (+ 7×24 heatmap), Plants, Sensors, Insights (care insights, needs-water monitor, 7-day stats, 14-day efficacy, learning report), Decisions, History, Windows, Config (effective config with inheritance source). `A` opens the cluster's archived plants and sensors. System also lists device freshness and the data-quality report.
 
 What it shows: animated pixel-art plant sprites per category (tropical, fern, succulent, cacti, fruit tree, generic) coloured by moisture mood (thriving / happy / thirsty / wilting / soaked) — they sway, sparkle, drop leaves when wilting and rain drops while watering; moisture gauges with the ideal band; 24h sparklines; plotext line charts (soil / temperature / humidity / light) with threshold lines and irrigation markers, one legend entry per plant a sensor measured (`<species> · <sensor>`, `<sensor> (unassigned)`); the 7×24 irrigation heatmap; per-plant 90-day health timeline; decision trail with `TriggerCode`s; forecast; sensors, decisions, history, effective config and windows tables; alerts, activity and system health. Mood colours are display-only — the engine's thresholds stay server-side.
 

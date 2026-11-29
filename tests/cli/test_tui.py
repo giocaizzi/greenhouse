@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import time
+from datetime import timedelta
 from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Never, Protocol, cast
@@ -33,16 +34,18 @@ from textual.worker import WorkerCancelled
 from typer.testing import CliRunner
 
 from cli.tui_fixtures import seed_greenhouse, tui_client_factory, writes
+from golden import FROZEN_INSTANT
 from greenhouse_cli import tui as tui_pkg
-from greenhouse_cli.client import IrrigationClient
+from greenhouse_cli.client import IrrigationClient, ServerError
 from greenhouse_cli.main import app as cli_app
 from greenhouse_cli.tui import formatting as fmt
 from greenhouse_cli.tui import render, resources
 from greenhouse_cli.tui.app import GreenhouseApp
-from greenhouse_cli.tui.model import is_watering, sparkline_points, summarize
+from greenhouse_cli.tui.model import archived_items, is_watering, sparkline_points, summarize
 from greenhouse_cli.tui.screens import dashboard
 from greenhouse_cli.tui.screens.activity import ActivityScreen
 from greenhouse_cli.tui.screens.alerts import AlertsScreen
+from greenhouse_cli.tui.screens.archive import ArchiveScreen
 from greenhouse_cli.tui.screens.cluster import ClusterScreen
 from greenhouse_cli.tui.screens.dashboard import DashboardScreen, _log_rebuild_failure
 from greenhouse_cli.tui.screens.forms import Field, FormScreen, _display, parse_value
@@ -66,6 +69,7 @@ from server.conftest import _make_stubbed_app
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Iterator
 
+    import time_machine
     from fastapi import FastAPI
     from textual.app import ComposeResult
     from textual.dom import DOMNode
@@ -110,7 +114,9 @@ STATUS_IRRIGATOR_ID = 3
 CHART_HOURS_AFTER_NEXT = 336  # ``]`` from the 3-day default: 14 days
 CHART_HOURS_SHORTEST = 72  # ``[`` pressed past the shortest range: 3 days
 FORM_INT_VALUE = 5
+SECOND_PLANT_ID = 2
 FORM_FLOAT_VALUE = 2.5
+ROME_1PM_MAY_FIRST_2026 = 1777633200
 MAY_FIRST_2026_UTC = 1777593600  # 2026-05-01 00:00 UTC, the fallback when the zone is unknown
 EDITED_WINDOW_END_HOUR = 10
 EDITED_RESERVOIR_L = 12.5
@@ -196,6 +202,19 @@ async def _settle_until(pilot: Pilot[None], tui: App[None], done: Callable[[], o
         await _settle(pilot, tui)
         if done() or asyncio.get_running_loop().time() > deadline:
             return
+
+
+def _record_toasts(tui: GreenhouseApp, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Wrap ``app.notify`` (every screen delegates to it) to record ``(severity, message)``."""
+    toasts: list[tuple[str, str]] = []
+    original = tui.notify
+
+    def notify(message: str, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — mirrors App.notify's signature
+        toasts.append((kwargs.get("severity", "information"), str(message)))
+        original(message, *args, **kwargs)
+
+    monkeypatch.setattr(tui, "notify", notify)
+    return toasts
 
 
 def _screen_text(tui: GreenhouseApp) -> str:
@@ -362,6 +381,45 @@ class TestModel:
         assert [p.mood for p in s.plants] == [Mood.OK, Mood.THIRSTY]
         assert s.irrigator_id == STATUS_IRRIGATOR_ID
         assert not s.watering
+
+    def test_archived_items_filter_order_and_label(self) -> None:
+        """Only archived rows, plants first; a probe still names its plant when that plant is archived."""
+        plants = {
+            "plants": [
+                {"id": 1, "species": "A", "archived_at": None},
+                {"id": 2, "species": "B", "archived_at": 100},
+                {"id": 3, "species": "C", "archived_at": 300},
+            ]
+        }
+        sensors = {
+            "sensors": [
+                {"id": 2, "name": "old", "plant_id": 2, "archived_at": 50},
+                {"id": 4, "name": "live", "plant_id": 1, "archived_at": None},
+                {"id": 5, "name": "new", "plant_id": None, "archived_at": 200},
+            ]
+        }
+        items = archived_items(plants, sensors)
+        assert [(i.key, i.label, i.plant, i.archived_at) for i in items] == [
+            ("plant-3", "C", None, 300),
+            ("plant-2", "B", None, 100),
+            ("sensor-5", "new", None, 200),
+            ("sensor-2", "old", "B", 50),
+        ]
+        rows = render.archived_rows(items)
+        assert [key for key, _ in rows] == ["plant-3", "plant-2", "sensor-5", "sensor-2"]  # ids collide, keys do not
+        assert rows[3][1][:4] == ["sensor", "2", "old", "B"]
+        assert rows[0][1][3] == "—"
+
+    def test_sensor_move_fields_prefill_the_current_plant_or_detach(self) -> None:
+        """The plant select starts on the current plant, or on the detach choice when the probe is unlinked."""
+        plants = [{"id": 1, "species": "A"}, {"id": 2, "species": "B"}]
+        linked, when = resources.sensor_move_fields({"plant_id": SECOND_PLANT_ID}, plants, "Europe/Rome")
+        assert linked.value == SECOND_PLANT_ID
+        assert linked.options == [("A (#1)", 1), ("B (#2)", 2), ("— detach (no plant) —", resources.DETACH)]
+        assert (when.kind, when.tz, when.required) == ("datetime", "Europe/Rome", False)
+        assert parse_value(when, "") is None
+        assert parse_value(when, "2026-05-01 13:00") == ROME_1PM_MAY_FIRST_2026  # 11:00 UTC
+        assert resources.sensor_move_fields({"plant_id": None}, plants)[0].value == resources.DETACH
 
     def test_sparkline_uses_per_timestamp_minimum(self) -> None:
         """The sparkline plots the per-timestamp minimum across sensors, and is empty without data."""
@@ -707,21 +765,16 @@ REDUNDANT_READS = {
     "get_config": "effective config + /detail",
     "get_irrigator": "/detail inlines the irrigator",
     "list_irrigators": "per-cluster /status",
-    "list_plants": "/status inlines plants",
-    "list_sensors": "/status inlines sensors",
     "list_windows": "/detail inlines windows",
     "health": "/health/system supersedes it",
 }
-
-# Client methods the CLI and web UI have but the TUI does not yet; issue #187 adds them.
-TUI_FOLLOW_UP = {"move_sensor", "restore_plant", "restore_sensor"}
 
 
 def test_tui_reaches_every_client_capability() -> None:
     """Every public client method is reachable from the TUI, so the TUI never lags behind the CLI."""
     src = "\n".join(p.read_text() for p in Path(tui_pkg.__file__).parent.rglob("*.py"))
     public = [n for n, _ in inspect.getmembers(IrrigationClient, inspect.isfunction) if not n.startswith("_")]
-    missing = [n for n in public if n not in REDUNDANT_READS.keys() | TUI_FOLLOW_UP and not re.search(rf"\.{n}\b", src)]
+    missing = [n for n in public if n not in REDUNDANT_READS and not re.search(rf"\.{n}\b", src)]
     assert not missing, f"IrrigationClient methods with no TUI entry point: {missing}"
 
 
@@ -753,6 +806,37 @@ async def _confirm(pilot: Pilot[None], tui: GreenhouseApp) -> None:
     assert isinstance(tui.screen, ConfirmScreen), tui.screen
     await pilot.click("#confirm")
     await _settle(pilot, tui)
+
+
+async def _archive_row(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen, tab: str, row_id: int) -> None:
+    """Archive one row through the UI: open its tab, put the cursor on it, ``del`` and confirm."""
+    screen.query_one("TabbedContent", TabbedContent).active = tab
+    await _settle(pilot, tui)
+    table = screen.query_one(f"#{tab.removeprefix('tab-')}-table", DataTable)
+    table.move_cursor(row=table.get_row_index(str(row_id)))
+    await pilot.press("delete")
+    await pilot.pause(0)
+    await _confirm(pilot, tui)
+
+
+async def _open_archive(pilot: Pilot[None], tui: GreenhouseApp) -> ArchiveScreen:
+    """Press ``A`` on the cluster screen and return the archive screen it opens."""
+    await pilot.press("A")
+    await _settle(pilot, tui)
+    assert isinstance(tui.screen, ArchiveScreen), tui.screen
+    return tui.screen
+
+
+def _row_keys(archive: ArchiveScreen) -> list[str | None]:
+    """The row keys of the archive table, top to bottom."""
+    return [k.value for k in archive.query_one("#archive-table", DataTable).rows]
+
+
+async def _move_sensor(pilot: Pilot[None], tui: GreenhouseApp, **values: object) -> None:
+    """``M`` on the sensor under the cursor, then submit the move form with ``values``."""
+    await pilot.press("M")
+    await _settle(pilot, tui)
+    await _submit_form(pilot, tui, **values)
 
 
 class TestForms:
@@ -824,24 +908,31 @@ class TestForms:
         _run(scenario())
 
 
+def _open_cluster(
+    http: TestClient, cluster_id: int, body: ClusterBody, tab: str | None = None, log: list[RequestLog] | None = None
+) -> None:
+    """Run ``body`` against the open cluster screen (optionally on ``tab``), recording requests in ``log``."""
+
+    async def scenario() -> None:
+        tui = _app(http, log)
+        async with tui.run_test(size=SIZE) as pilot:
+            await _settle(pilot, tui)
+            await tui.push_screen(ClusterScreen(cluster_id))
+            await _settle(pilot, tui)
+            if tab:
+                tui.screen.query_one("TabbedContent", TabbedContent).active = tab
+                await _settle(pilot, tui)
+            screen = tui.screen
+            assert isinstance(screen, ClusterScreen), screen
+            await body(pilot, tui, screen)
+
+    _run(scenario())
+
+
 class TestClusterCrud:
     """Create / edit / delete flows on the cluster screen, checked against the server state."""
 
-    def _open(self, http: TestClient, cluster_id: int, body: ClusterBody, tab: str | None = None) -> None:
-        async def scenario() -> None:
-            tui = _app(http)
-            async with tui.run_test(size=SIZE) as pilot:
-                await _settle(pilot, tui)
-                await tui.push_screen(ClusterScreen(cluster_id))
-                await _settle(pilot, tui)
-                if tab:
-                    tui.screen.query_one("TabbedContent", TabbedContent).active = tab
-                    await _settle(pilot, tui)
-                screen = tui.screen
-                assert isinstance(screen, ClusterScreen), screen
-                await body(pilot, tui, screen)
-
-        _run(scenario())
+    _open = staticmethod(_open_cluster)
 
     def test_create_cluster_from_dashboard(self, greenhouse: tuple[TestClient, FakeDeviceWiring]) -> None:
         """The dashboard's new-cluster form creates the cluster on the server."""
@@ -928,6 +1019,198 @@ class TestClusterCrud:
             assert sensor["archived_at"] is not None  # delete archives (#149)
 
         self._open(http, 1, body, tab="tab-sensors")
+
+    def test_archived_plant_is_restored_from_the_archive_screen(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring]
+    ) -> None:
+        """``del`` archives a plant, ``A`` lists it, ``R`` restores it without a dialog and ``esc`` shows it again."""
+        http, _ = greenhouse
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            plant_id = screen.status["plants"][1]["id"]
+            await _archive_row(pilot, tui, screen, "tab-plants", plant_id)
+            archive = await _open_archive(pilot, tui)
+            assert _row_keys(archive) == [f"plant-{plant_id}"]
+            await pilot.press("R")
+            await _settle(pilot, tui)
+            assert tui.screen is archive  # restore asks nothing and stays on the archive
+            assert http.get(f"/api/v1/plants/{plant_id}").json()["archived_at"] is None
+            assert not _row_keys(archive)
+            await pilot.press("escape")
+            await _settle(pilot, tui)
+            assert screen.is_current
+            assert str(plant_id) in [k.value for k in screen.query_one("#plants-table", DataTable).rows]
+
+        self._open(http, 1, body, tab="tab-plants")
+
+    def test_archived_sensor_is_restored_and_relinked(self, greenhouse: tuple[TestClient, FakeDeviceWiring]) -> None:
+        """Restoring an archived sensor puts it back on its still-active plant."""
+        http, _ = greenhouse
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            sensor = http.get("/api/v1/clusters/1/sensors").json()["sensors"][0]
+            assert sensor["plant_id"] is not None
+            await _archive_row(pilot, tui, screen, "tab-sensors", sensor["id"])
+            archive = await _open_archive(pilot, tui)
+            assert _row_keys(archive) == [f"sensor-{sensor['id']}"]
+            await pilot.press("R")
+            await _settle(pilot, tui)
+            restored = http.get(f"/api/v1/clusters/1/sensors/{sensor['id']}").json()
+            assert (restored["archived_at"], restored["plant_id"]) == (None, sensor["plant_id"])
+
+        self._open(http, 1, body, tab="tab-sensors")
+
+    def test_purge_asks_first_and_deletes_a_sensor_for_good(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring]
+    ) -> None:
+        """``del`` on the archive screen opens a Purge confirmation; cancel sends nothing, confirm purges."""
+        http, _ = greenhouse
+        log: list[RequestLog] = []
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            sensor_id = http.get("/api/v1/clusters/1/sensors").json()["sensors"][0]["id"]
+            await _archive_row(pilot, tui, screen, "tab-sensors", sensor_id)
+            await _open_archive(pilot, tui)
+            await pilot.press("delete")
+            await pilot.pause(0)
+            dialog = tui.screen
+            assert isinstance(dialog, ConfirmScreen), dialog
+            assert dialog.confirm_label == "Purge"
+            assert "cannot be undone" in dialog.message
+            await pilot.press("escape")
+            await _settle(pilot, tui)
+            assert not [w for w in writes(log) if "purge" in w[1]]
+            await pilot.press("delete")
+            await pilot.pause(0)
+            await _confirm(pilot, tui)
+            listed = http.get("/api/v1/clusters/1/sensors", params={"include_archived": "true"}).json()["sensors"]
+            assert sensor_id not in [s["id"] for s in listed]
+
+        self._open(http, 1, body, tab="tab-sensors", log=log)
+
+    def test_purge_a_plant_sends_the_purge_flag(self, greenhouse: tuple[TestClient, FakeDeviceWiring]) -> None:
+        """Purging an archived plant is ``DELETE ...?purge=true``, distinct from archiving it."""
+        http, _ = greenhouse
+        log: list[RequestLog] = []
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            plant_id = screen.status["plants"][1]["id"]
+            await _archive_row(pilot, tui, screen, "tab-plants", plant_id)
+            archive = await _open_archive(pilot, tui)
+            await pilot.press("delete")
+            await pilot.pause(0)
+            await _confirm(pilot, tui)
+            path = f"/api/v1/clusters/1/plants/{plant_id}"
+            assert [w for w in writes(log) if w[0] == "DELETE"] == [
+                ("DELETE", path, None),
+                ("DELETE", f"{path}?purge=true", None),
+            ]
+            assert not _row_keys(archive)
+
+        self._open(http, 1, body, tab="tab-plants", log=log)
+
+    def test_empty_archive_asks_for_a_row(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``R`` and ``del`` on an empty archive warn and send nothing."""
+        http, _ = greenhouse
+        log: list[RequestLog] = []
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, _screen: ClusterScreen) -> None:
+            toasts = _record_toasts(tui, monkeypatch)
+            await pilot.press("A")
+            await _settle(pilot, tui)
+            assert isinstance(tui.screen, ArchiveScreen)
+            assert "Nothing archived" in _text(tui.screen.query_one("#archive-hint", Static))
+            await pilot.press("R")
+            await pilot.press("delete")
+            await pilot.pause(0)
+            assert isinstance(tui.screen, ArchiveScreen)
+            assert toasts == [("warning", "Select a row first.")] * 2
+            assert writes(log) == []
+
+        self._open(http, 1, body, log=log)
+
+    def test_move_on_other_tabs_says_so(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``M`` only moves on the Plants and Sensors tabs."""
+        http, _ = greenhouse
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            toasts = _record_toasts(tui, monkeypatch)
+            await pilot.press("M")
+            await pilot.pause(0)
+            assert tui.screen is screen
+            assert toasts == [("information", "Nothing to move here — try the Plants or Sensors tab.")]
+
+        self._open(http, 1, body, tab="tab-charts")
+
+    def test_sensor_move_sends_plant_detach_and_optional_time(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A blank time sends no ``effective_at``; ``detach`` sends ``plant_id: null``."""
+        http, _ = greenhouse
+        log: list[RequestLog] = []
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            toasts = _record_toasts(tui, monkeypatch)
+            first, second = http.get("/api/v1/clusters/1/sensors").json()["sensors"][:2]
+            other = next(p["id"] for p in screen.status["plants"] if p["id"] != first["plant_id"])
+            table = screen.query_one("#sensors-table", DataTable)
+            table.move_cursor(row=table.get_row_index(str(first["id"])))
+            await _move_sensor(pilot, tui, plant_id=other)
+            table.move_cursor(row=table.get_row_index(str(second["id"])))
+            await _move_sensor(pilot, tui, plant_id=resources.DETACH)
+            moves = [w for w in writes(log) if w[1].endswith("/move")]
+            assert moves == [
+                ("POST", f"/api/v1/clusters/1/sensors/{first['id']}/move", {"plant_id": other}),
+                ("POST", f"/api/v1/clusters/1/sensors/{second['id']}/move", {"plant_id": None}),
+            ]
+            assert http.get(f"/api/v1/clusters/1/sensors/{first['id']}").json()["plant_id"] == other
+            assert http.get(f"/api/v1/clusters/1/sensors/{second['id']}").json()["plant_id"] is None
+            assert [msg for _, msg in toasts] == ["Sensor moved", "Sensor detached"]
+
+        self._open(http, 1, body, tab="tab-sensors", log=log)
+
+    @pytest.mark.usefixtures("frozen_clock")
+    def test_sensor_move_time_is_read_in_the_timezone_preference(
+        self,
+        greenhouse: tuple[TestClient, FakeDeviceWiring],
+        frozen_clock: time_machine.Traveller,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The dated move reads its time in the ``timezone`` preference; a future time is refused."""
+        http, _ = greenhouse
+        log: list[RequestLog] = []
+        assert http.put("/api/v1/preferences", json={"timezone": "Europe/Rome"}).status_code == HTTPStatus.OK
+        wanted = int(FROZEN_INSTANT.timestamp()) + 3600  # one hour after the seed
+        frozen_clock.shift(timedelta(hours=3))
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            toasts = _record_toasts(tui, monkeypatch)
+            sensor = http.get("/api/v1/clusters/1/sensors").json()["sensors"][0]
+            other = next(p["id"] for p in screen.status["plants"] if p["id"] != sensor["plant_id"])
+            table = screen.query_one("#sensors-table", DataTable)
+            table.move_cursor(row=table.get_row_index(str(sensor["id"])))
+            path = f"/api/v1/sensors/{sensor['id']}/assignments"
+            before = http.get(path).json()
+            # 16:00 in Rome (UTC+2 in April) is 14:00 UTC: after "now" (13:00 UTC), so refused.
+            await _move_sensor(pilot, tui, plant_id=other, effective_at="2026-04-15 16:00")
+            assert any(sev == "error" and "effective_at" in msg for sev, msg in toasts), toasts
+            assert http.get(path).json() == before
+            # 13:00 in Rome is 11:00 UTC.
+            await _move_sensor(pilot, tui, plant_id=other, effective_at="2026-04-15 13:00")
+            move = (
+                "POST",
+                f"/api/v1/clusters/1/sensors/{sensor['id']}/move",
+                {"plant_id": other, "effective_at": wanted},
+            )
+            assert move in writes(log)
+            last = http.get(path).json()["assignments"][-1]
+            assert (last["plant_id"], last["started_at"]) == (other, wanted)
+
+        self._open(http, 1, body, tab="tab-sensors", log=log)
 
     def test_windows_crud(self, greenhouse: tuple[TestClient, FakeDeviceWiring]) -> None:
         """Irrigation windows can be created, edited and deleted from the windows tab."""
@@ -1064,6 +1347,50 @@ class TestClusterCrud:
             assert "Overlay" in _text(screen.query_one("#chart-hint", Static))
 
         self._open(http, 1, body, tab="tab-charts")
+
+
+class TestArchiveAndMoveEdges:
+    """Error and edge paths of the archive screen and the move dialogs."""
+
+    _open = staticmethod(_open_cluster)
+
+    def test_move_plant_without_another_cluster_warns(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With no other cluster there is nowhere to move a plant: a warning, no form."""
+        http, _ = greenhouse
+        for cluster_id in (BALCONY_CLUSTER_ID, DESK_CLUSTER_ID):
+            assert http.delete(f"/api/v1/clusters/{cluster_id}").status_code == HTTPStatus.OK
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, screen: ClusterScreen) -> None:
+            toasts = _record_toasts(tui, monkeypatch)
+            await pilot.press("M")
+            await _settle(pilot, tui)
+            assert tui.screen is screen
+            assert toasts == [("warning", "No other cluster to move to.")]
+
+        self._open(http, 1, body, tab="tab-plants")
+
+    def test_archive_load_failure_is_toasted_and_keeps_the_screen(
+        self, greenhouse: tuple[TestClient, FakeDeviceWiring], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A failed archive read raises an error toast and leaves the screen as it was."""
+        http, _ = greenhouse
+
+        async def body(pilot: Pilot[None], tui: GreenhouseApp, _screen: ClusterScreen) -> None:
+            archive = await _open_archive(pilot, tui)
+            toasts = _record_toasts(tui, monkeypatch)
+
+            def boom(*_args: object, **_kwargs: object) -> Never:
+                raise ServerError(HTTPStatus.SERVICE_UNAVAILABLE, "server down")
+
+            monkeypatch.setattr(IrrigationClient, "list_plants", boom)
+            archive.reload()
+            await _settle(pilot, tui)
+            assert tui.screen is archive
+            assert [sev for sev, _ in toasts] == ["error"]
+
+        self._open(http, 1, body)
 
 
 async def _edit_preferences_and_global_config(pilot: Pilot[None], tui: GreenhouseApp, http: TestClient) -> None:

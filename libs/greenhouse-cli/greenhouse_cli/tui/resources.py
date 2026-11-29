@@ -15,6 +15,8 @@ from greenhouse_cli.tui.screens.forms import Field
 ENVIRONMENTS = [("indoor", "indoor"), ("outdoor", "outdoor")]
 CATEGORIES = [(c, c) for c in ("tropical", "fern", "succulent", "cacti", "fruit_tree")]
 NEEDS = [(n, n) for n in ("low", "medium", "high")]
+# The move form's "no plant" choice: a Select cannot hold None as a value.
+DETACH = "detach"
 MODES = [("smart", "smart"), ("schedule", "schedule"), ("manual", "manual")]
 # One-line explanation of the auto_run switch ("Irrigate automatically"), shown in the config forms' notes.
 AUTO_RUN_HINT = (
@@ -63,6 +65,16 @@ def sensor_fields(sensor: dict[str, Any] | None = None, plants: list[dict[str, A
         Field("plant_id", "Plant", "select", s.get("plant_id"), plant_options),
     ]
     return fields
+
+
+def sensor_move_fields(sensor: dict[str, Any], plants: list[dict[str, Any]], tz: str | None = None) -> list[Field]:
+    """Dated sensor-move form: the target plant (or ``DETACH``) and an optional time in ``tz``."""
+    options = [(f"{p['species']} (#{p['id']})", p["id"]) for p in plants]
+    options.append(("— detach (no plant) —", DETACH))
+    return [
+        Field("plant_id", "Move to plant", "select", sensor.get("plant_id") or DETACH, options, required=True),
+        Field("effective_at", "Moved at", "datetime", None, tz=tz, placeholder="YYYY-MM-DD HH:MM (blank = now)"),
+    ]
 
 
 def irrigator_fields(irrigator: dict[str, Any] | None = None) -> list[Field]:

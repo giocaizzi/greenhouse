@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from greenhouse_cli.tui.formatting import now
 from greenhouse_cli.tui.sprites import Mood, mood_for
@@ -167,3 +167,40 @@ def summarize(status: dict[str, Any], chart: dict[str, Any] | None = None) -> Cl
         summary.last_event = irrigator.get("last_event")
         summary.watering = is_watering(summary.last_event)
     return summary
+
+
+@dataclass(frozen=True)
+class ArchivedItem:
+    """One archived plant or sensor of a cluster, as the archive screen lists it."""
+
+    kind: Literal["plant", "sensor"]
+    id: int
+    label: str
+    plant: str | None
+    archived_at: int
+
+    @property
+    def key(self) -> str:
+        """The table row key; prefixed with the kind because plant and sensor ids collide."""
+        return f"{self.kind}-{self.id}"
+
+
+def archived_items(plants_payload: dict[str, Any], sensors_payload: dict[str, Any]) -> list[ArchivedItem]:
+    """The archived plants, then the archived sensors, each newest-archived first.
+
+    ``plants_payload`` / ``sensors_payload`` come from the ``include_archived`` listings. A sensor's
+    plant is looked up among all plants, so a probe whose plant is archived still names it.
+    """
+    all_plants = plants_payload.get("plants", [])
+    species = {p["id"]: p["species"] for p in all_plants}
+    plants = [
+        ArchivedItem("plant", p["id"], p["species"], None, p["archived_at"])
+        for p in all_plants
+        if p.get("archived_at") is not None
+    ]
+    sensors = [
+        ArchivedItem("sensor", s["id"], s["name"], species.get(s.get("plant_id")), s["archived_at"])
+        for s in sensors_payload.get("sensors", [])
+        if s.get("archived_at") is not None
+    ]
+    return sorted(plants, key=lambda i: -i.archived_at) + sorted(sensors, key=lambda i: -i.archived_at)

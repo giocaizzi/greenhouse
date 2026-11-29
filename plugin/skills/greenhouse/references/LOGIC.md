@@ -9,12 +9,12 @@ The irrigation engine (`IrrigationLogic.decide_for_cluster` in `greenhouse_core/
 ```python
 class IrrigationDecision(BaseModel):
     cluster_id: int
-    evaluated_at: int           # Unix timestamp
-    action: Action              # "irrigate" | "skip"
+    evaluated_at: int  # Unix timestamp
+    action: Action  # "irrigate" | "skip"
     duration_minutes: int
     interval_hours: int
-    confidence: float           # 0.0–1.0
-    reasons: list[Reason]       # ordered, most decisive first
+    confidence: float  # 0.0–1.0
+    reasons: list[Reason]  # ordered, most decisive first
     sensor_snapshot: SensorSnapshot | None
     stress_indicators: StressIndicators
     trends: Trends
