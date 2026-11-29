@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, Path
+from fastapi import APIRouter, Depends, Form, Path, Request
 from fastapi.responses import RedirectResponse, Response
 
 from greenhouse_server.deps import RepoDep, require_cluster
@@ -40,6 +40,18 @@ def _parse_non_negative_int(raw: str) -> int | None:
     return parsed_or_400(raw, int, error="Invalid numeric value", negative_error="Value must be non-negative")
 
 
+async def _posted_fields(request: Request) -> frozenset[str]:
+    """Names of the form fields the client posted (blank ones included).
+
+    FastAPI hands a blank form field to the handler as its default, so "blank = inherit" and
+    "omitted = unchanged" are indistinguishable there; the posted names tell them apart.
+    """
+    return frozenset((await request.form()).keys())
+
+
+PostedFields = Annotated[frozenset[str], Depends(_posted_fields)]
+
+
 @dataclass(frozen=True, slots=True)
 class _ClusterConfigForm:
     """``POST /clusters/{cluster_id}/config``: every field raw; blank inherits from the global defaults."""
@@ -49,6 +61,8 @@ class _ClusterConfigForm:
     duration_minutes: Annotated[str, Form()] = ""
     interval_hours: Annotated[str, Form()] = ""
     auto_run: Annotated[str, Form()] = ""
+    daily_cap_minutes: Annotated[str, Form()] = ""
+    max_events_per_day: Annotated[str, Form()] = ""
     quiet_start_hour: Annotated[str, Form()] = ""
     quiet_end_hour: Annotated[str, Form()] = ""
 
@@ -68,10 +82,11 @@ class _GlobalConfigForm:
 
 
 @router.post("/clusters/{cluster_id}/config")
-def save_config(repo: RepoDep, form: Annotated[_ClusterConfigForm, Depends()]) -> Response:
+def save_config(repo: RepoDep, form: Annotated[_ClusterConfigForm, Depends()], posted: PostedFields) -> Response:
     """Save the cluster's irrigation config and redirect back to detail#config.
 
-    Empty form fields write null (inherit from global default). Quiet hours
+    Empty form fields write null (inherit from global default); the two caps
+    are left unchanged when their field is omitted altogether. Quiet hours
     follow the same rule; submitting equal start/end values switches quiet
     hours off at the cluster level.
     """
@@ -84,6 +99,11 @@ def save_config(repo: RepoDep, form: Annotated[_ClusterConfigForm, Depends()]) -
         "quiet_start_hour": _parse_optional_hour(form.quiet_start_hour),
         "quiet_end_hour": _parse_optional_hour(form.quiet_end_hour),
     }
+    # Caps: a blank field clears the override (inherit); an omitted one leaves the stored value.
+    if "daily_cap_minutes" in posted:
+        fields["daily_cap_minutes"] = _parse_non_negative_int(form.daily_cap_minutes)
+    if "max_events_per_day" in posted:
+        fields["max_events_per_day"] = _parse_non_negative_int(form.max_events_per_day)
     repo.set_irrigation_config(cluster_id=form.cluster_id, **fields)
     repo.commit()
     return RedirectResponse(url=f"/clusters/{form.cluster_id}#config", status_code=303)
