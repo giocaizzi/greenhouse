@@ -107,3 +107,46 @@ def test_heatmap_counts_only_starts(app: FastAPI) -> None:
         resp = client.get(f"/api/v1/clusters/{cluster_id}/heatmap?days=365")
     assert resp.status_code == HTTPStatus.OK
     assert resp.json()["cells"] == [{"weekday": 2, "hour": 14, "count": 1, "total_minutes": 4}]
+
+
+def test_heatmap_buckets_hours_in_the_timezone_preference(app: FastAPI) -> None:
+    """Weekday and hour are the operator's local ones (the ``timezone`` preference), and the payload names the zone."""
+    known = datetime(2026, 1, 7, 23, 30, 0, tzinfo=UTC)  # Wed 23:30 UTC = Thu 00:30 in Rome (UTC+1 in January)
+    with override_repository(app) as repo:
+        cluster_id = _seed_event_at(repo, known, 4)
+        repo.update_preferences(timezone="Europe/Rome")
+        repo.session.commit()
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.get(f"/api/v1/clusters/{cluster_id}/heatmap?days=365")
+    assert resp.status_code == HTTPStatus.OK
+    body = resp.json()
+    assert body["timezone"] == "Europe/Rome"
+    assert body["cells"] == [{"weekday": 3, "hour": 0, "count": 1, "total_minutes": 4}]
+
+
+def test_heatmap_unknown_timezone_falls_back_to_utc(app: FastAPI) -> None:
+    """A zone name the server cannot resolve buckets in UTC and says so."""
+    known = datetime(2026, 1, 7, 23, 30, 0, tzinfo=UTC)
+    with override_repository(app) as repo:
+        cluster_id = _seed_event_at(repo, known, 4)
+        repo.update_preferences(timezone="Mars/Olympus_Mons")
+        repo.session.commit()
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.get(f"/api/v1/clusters/{cluster_id}/heatmap?days=365")
+    body = resp.json()
+    assert body["timezone"] == "UTC"
+    assert body["cells"] == [{"weekday": 2, "hour": 23, "count": 1, "total_minutes": 4}]
+
+
+def test_web_heatmap_labels_hours_in_the_timezone_preference(app: FastAPI) -> None:
+    """The web panel's cell titles name the preference zone, not UTC."""
+    known = datetime(2026, 1, 7, 23, 30, 0, tzinfo=UTC)
+    with override_repository(app) as repo:
+        cluster_id = _seed_event_at(repo, known, 4)
+        repo.update_preferences(timezone="Europe/Rome")
+        repo.session.commit()
+        client = TestClient(app, raise_server_exceptions=False)
+        resp = client.get(f"/clusters/{cluster_id}/heatmap-fragment?days=365")
+    assert resp.status_code == HTTPStatus.OK
+    assert 'title="1 event, 4 min — Thu 00:00 Europe/Rome"' in resp.text
+    assert " UTC" not in resp.text

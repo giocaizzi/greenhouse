@@ -49,6 +49,7 @@ Every `/api/v1` endpoint on the server is exposed as an MCP tool by FastMCP. Too
 | "What's wrong?" | `alerts` inbox (filter by `status=open`) |
 | "I just watered by hand" | `irrigators/{id}/log-manual` |
 | "Show me trends" | `clusters/{id}/chart-data` or `plants/{id}/chart-data` (`hours` look-back, default 72 = 3 days; the web UI and TUI offer 3, 14, 30, 60 and 90 days; up to 14 days every raw reading, longer look-backs one mean point per hour). Each series is one sensor while it measured one plant: `label` reads `"<species> · <sensor>"`, or `"<sensor> (unassigned)"` with `plant_id` null for a sensor that never had an assignment (gaps between assignments are not drawn), so a moved sensor shows up as several series |
+| "When does it usually water?" | `clusters/{id}/heatmap` (`days` look-back, default 30): irrigations (`start` events) per weekday × hour, in the `timezone` preference the payload names in `timezone` (UTC when the name is unknown) |
 | "I'll be away next week" | Create a `vacation` window (Unix-second `starts_at` strictly before `ends_at`, else 400; the web UI and TUI enter these times in the `timezone` preference); set the cluster's irrigator `reservoir_l` + `flow_rate_l_per_min` so the engine rations the tank across the trip |
 | "Only water at night / set allowed hours" | Per-cluster irrigation `windows` (CRUD under `clusters/{id}/windows`) |
 | "Don't water overnight / set quiet hours" | `quiet_start_hour`/`quiet_end_hour` on `clusters/{id}/config` (per cluster) or `config/global` (everywhere) |

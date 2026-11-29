@@ -1253,6 +1253,7 @@ class HeatmapResponse(BaseModel):
     cluster_id: int
     days: int
     cells: list[HeatmapCell]
+    timezone: str = Field(description="Zone the weekdays and hours are in: the timezone preference (UTC if unknown)")
 
 
 class PlantHealthTimelineResponse(BaseModel):

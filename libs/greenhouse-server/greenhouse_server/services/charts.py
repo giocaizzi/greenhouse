@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import TYPE_CHECKING, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from greenhouse_core.constants import (
     CHART_BUCKET_SECONDS,
@@ -34,6 +36,8 @@ if TYPE_CHECKING:
     from greenhouse_core.plant_db import PlantDatabase
     from greenhouse_core.repository import IrrigationRepository
     from greenhouse_server.services.chart_payload import ChartEvent, ChartPayload, ChartThreshold
+
+logger = logging.getLogger(__name__)
 
 Metric = Literal["soil_moisture", "temperature", "light", "env_humidity"]
 
@@ -276,8 +280,9 @@ def build_heatmap_payload(
     """Build the 7x24 irrigation heatmap payload for a cluster.
 
     Counts irrigations (``start`` events: a stop, a failed start or a dry-run abort waters nothing)
-    per (weekday, hour) cell over the given look-back window. Raises ClusterNotFoundError if the
-    cluster does not exist.
+    per (weekday, hour) cell over the given look-back window, in the ``timezone`` preference (the
+    operator's clock; UTC when the name is unknown), which the payload names. Raises
+    ClusterNotFoundError if the cluster does not exist.
     """
     cluster = repo.get_cluster(cluster_id)
     if cluster is None:
@@ -285,6 +290,7 @@ def build_heatmap_payload(
 
     cutoff = int(time.time()) - days * SECONDS_PER_DAY
     irrigator = repo.get_irrigator_for_cluster(cluster_id)
+    tz_name, zone = _preference_zone(repo)
 
     counts: dict[tuple[int, int], int] = defaultdict(int)
     minutes_map: dict[tuple[int, int], int] = defaultdict(int)
@@ -292,7 +298,7 @@ def build_heatmap_payload(
     if irrigator is not None:
         events = [ev for ev in repo.list_events_since(irrigator.id, cutoff) if ev.action == EVENT_ACTION_START]
         for ev in events:
-            dt = datetime.fromtimestamp(ev.timestamp, tz=UTC)
+            dt = datetime.fromtimestamp(ev.timestamp, tz=zone)
             key = (dt.weekday(), dt.hour)
             counts[key] += 1
             minutes_map[key] += ev.duration_minutes or 0
@@ -304,7 +310,17 @@ def build_heatmap_payload(
         if counts[(wd, h)] > 0
     ]
 
-    return HeatmapResponse(cluster_id=cluster_id, days=days, cells=cells)
+    return HeatmapResponse(cluster_id=cluster_id, days=days, cells=cells, timezone=tz_name)
+
+
+def _preference_zone(repo: IrrigationRepository) -> tuple[str, tzinfo]:
+    """The ``timezone`` preference and its zone; ``("UTC", UTC)`` for an empty or unknown name."""
+    tz_name = repo.get_preferences().timezone or "UTC"
+    try:
+        return tz_name, ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        logger.debug("Unknown timezone preference %r; heatmap uses UTC", tz_name, exc_info=True)
+        return "UTC", UTC
 
 
 def build_plant_health_timeline_payload(

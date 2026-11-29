@@ -6467,13 +6467,19 @@
       },
       "type": "array",
       "title": "Cells"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "Timezone",
+      "description": "Zone the weekdays and hours are in: the timezone preference (UTC if unknown)"
      }
     },
     "type": "object",
     "required": [
      "cluster_id",
      "days",
-     "cells"
+     "cells",
+     "timezone"
     ],
     "title": "HeatmapResponse",
     "description": "Payload for the 7x24 irrigation heatmap."
