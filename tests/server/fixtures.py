@@ -30,12 +30,13 @@ per-irrigator fake and assert on its recorded ``calls``.
 """
 
 import copy
+import json
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Any
 
-import fastapi_mcp.server
+import fastapi.applications
 import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
@@ -142,9 +143,9 @@ def _schema_signature(routes: Sequence[BaseRoute]) -> tuple[tuple[object, ...], 
 
 @pytest.fixture(autouse=True, scope="session")
 def _cached_mcp_openapi() -> Iterator[None]:
-    """Generate the MCP mount's OpenAPI schema once per route table, not once per app build.
+    """Generate the OpenAPI schema once per route table, not once per app build.
 
-    ``FastApiMCP.setup_server`` calls ``get_openapi`` on every ``create_app``, and that is most
+    ``FastMCP.from_fastapi`` calls ``app.openapi()`` on every ``create_app``, and that is most
     of an app build. Every build includes the same module-level endpoints, so the schema is
     cached on the route signature; each caller gets a deep copy. The MCP and OpenAPI goldens
     catch a cache that serves the wrong schema.
@@ -152,13 +153,14 @@ def _cached_mcp_openapi() -> Iterator[None]:
     cache: dict[tuple[object, ...], dict[str, Any]] = {}
 
     def cached_get_openapi(*, routes: Sequence[BaseRoute], **header: Any) -> dict[str, Any]:  # noqa: ANN401 — mirrors get_openapi's keyword header
-        key = (tuple(sorted(header.items())), _schema_signature(routes))
+        # The header holds unhashable values (``tags`` is a list of dicts), so key on its JSON form.
+        key = (json.dumps(header, sort_keys=True, default=repr), _schema_signature(routes))
         if key not in cache:
             cache[key] = get_openapi(routes=routes, **header)
         return copy.deepcopy(cache[key])
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(fastapi_mcp.server, "get_openapi", cached_get_openapi)
+        patch.setattr(fastapi.applications, "get_openapi", cached_get_openapi)
         yield
 
 

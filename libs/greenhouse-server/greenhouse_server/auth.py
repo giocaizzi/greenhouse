@@ -11,9 +11,10 @@ The auth model is single-user with optional multi-user expansion later:
 - Web routes use the same dependency but redirect to /login on missing/invalid
   credentials instead of returning 401 JSON.
 - /mcp keeps its own bearer token (`require_mcp_token` in app.py) for the
-  outer gate. fastapi-mcp then re-issues each tools/call as an inner
-  /api/v1 request, forwarding the same `Authorization: Bearer <MCP_TOKEN>`
-  header, so `require_user` ALSO accepts that token (as a synthetic `mcp`
+  outer gate. The MCP transport then re-issues each tools/call as an inner
+  /api/v1 request whose client sends `Authorization: Bearer <MCP_TOKEN>` (the
+  server's configured token; the caller's own headers are never forwarded),
+  so `require_user` ALSO accepts that token (as a synthetic `mcp`
   principal) — otherwise every MCP tool would 401 trying to decode the
   static token as a JWT.
 
@@ -206,10 +207,10 @@ def require_user(
     1. The session JWT issued by `/api/v1/auth/login` (bearer header or
        session cookie). This is the human/API client path.
     2. The static MCP bearer token, from the Authorization header only
-       (never the cookie). `fastapi-mcp` reuses the `/api/v1` routes
-       internally to fulfil `tools/call`, forwarding the inbound MCP
-       `Authorization` header onto each inner request. The outer `/mcp` mount
-       is already gated by `require_mcp_token`, so a request that reaches
+       (never the cookie). The MCP transport reuses the `/api/v1` routes
+       internally to fulfil `tools/call`; its inner client sends the
+       configured MCP token in the `Authorization` header of each inner
+       request. The outer `/mcp` route is already gated by `require_mcp_token`, so a request that reaches
        this dependency carrying the MCP token has already passed that gate;
        we accept it here as a synthetic `mcp` principal (id `MCP_USER_ID`)
        so audit logs can distinguish MCP-driven calls from the
@@ -224,8 +225,8 @@ def require_user(
     token = _extract_token(request, creds, settings)
     if not token:
         raise AuthError
-    # The MCP token is a bearer credential only: fastapi-mcp forwards it in the
-    # Authorization header. A cookie carrying it is decoded as a session JWT
+    # The MCP token is a bearer credential only: the MCP transport's inner client
+    # sends it in the Authorization header. A cookie carrying it is decoded as a session JWT
     # (and rejected), so the root credential can't ride along in a browser jar.
     from_header = bool(creds and creds.credentials)
     if from_header and is_mcp_token(token, settings):

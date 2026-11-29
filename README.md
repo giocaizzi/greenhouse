@@ -42,7 +42,7 @@ The `irrigation_windows` table holds optional per-cluster allowed watering hours
 | **JSON REST API** | `/api/v1` | Authoritative entry point. JWT-bearer auth (`POST /api/v1/auth/login`). OpenAPI docs at `/docs`. |
 | **Web UI** | `/` | HTMX + Jinja2 server-rendered. Session cookie auth via `/login`. Pages cover dashboard, per-plant charts, irrigators, history, decisions, scheduler, alerts, **vacation**, **irrigation windows**, and health. |
 | **CLI** | `greenhouse` | Thin `httpx` client against `/api/v1`. No DB access. `greenhouse tui` opens an interactive terminal dashboard. |
-| **MCP server** | `/mcp` | Every `/api/v1` endpoint as an MCP tool via `fastapi-mcp`. Bearer-token auth (`GREENHOUSE_MCP_TOKEN`). Fails closed: unset or empty token → 503. |
+| **MCP server** | `/mcp` | Every `/api/v1` endpoint as an MCP tool via FastMCP (stateless Streamable HTTP). Bearer-token auth (`GREENHOUSE_MCP_TOKEN`). Fails closed: unset or empty token → 503. |
 
 Stop the server and all four go dark. Anything new the CLI or an MCP tool should be able to do must first exist as an API endpoint.
 
@@ -139,7 +139,7 @@ Same data is also available via:
 
 - **Web UI** — open `http://localhost:8000/` for the HTMX dashboard: clusters, per-plant charts, irrigators, history, decisions, scheduler, alerts, vacation windows, irrigation windows, system health.
 - **REST API** — `http://localhost:8000/api/v1/...`; OpenAPI docs at `http://localhost:8000/docs`. Authenticate via `POST /api/v1/auth/login` to obtain a JWT.
-- **MCP server** — `http://localhost:8000/mcp` (streamable HTTP). Set `GREENHOUSE_MCP_TOKEN` and pass it as a bearer token; point an MCP client (e.g. Claude Desktop) at it and every API endpoint shows up as a tool.
+- **MCP server** — `http://localhost:8000/mcp` (stateless streamable HTTP). Set `GREENHOUSE_MCP_TOKEN` and pass it as a bearer token; point an MCP client (e.g. Claude Desktop) at it and every API endpoint shows up as a tool.
 
 ## Development
 

@@ -38,7 +38,7 @@ Every check produces one `IrrigationDecision` with a `reasons: list[Reason]` tra
 
 ## How to use the bundled MCP tools
 
-Every `/api/v1` endpoint on the server is exposed as an MCP tool by `fastapi-mcp`. You don't need to memorize names — list the tools at the start of the session if you're unsure. The four collection reads answer an object, never a bare array: `clusters` → `{"clusters": [...]}`, `clusters/{id}/plants` → `{"cluster_id": N, "plants": [...]}`, `clusters/{id}/sensors` → `{"cluster_id": N, "sensors": [...]}`, `scheduler/jobs` → `{"jobs": [...]}`. Common moves:
+Every `/api/v1` endpoint on the server is exposed as an MCP tool by FastMCP. Tools return `structuredContent` (matching the tool's `outputSchema`) plus the same JSON as text. You don't need to memorize names — list the tools at the start of the session if you're unsure. The four collection reads answer an object, never a bare array: `clusters` → `{"clusters": [...]}`, `clusters/{id}/plants` → `{"cluster_id": N, "plants": [...]}`, `clusters/{id}/sensors` → `{"cluster_id": N, "sensors": [...]}`, `scheduler/jobs` → `{"jobs": [...]}`. Common moves:
 
 | User intent | What to call |
 |---|---|

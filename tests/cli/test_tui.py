@@ -653,7 +653,7 @@ def _token_client_factory(application: FastAPI) -> ClientFactory:
 
     def factory(token: str | None) -> IrrigationClient:
         client = IrrigationClient(base_url="http://testserver", token=token or "")
-        client.http = TestClient(application, raise_server_exceptions=False)
+        client.http = cast("httpx.Client", TestClient(application, raise_server_exceptions=False))
         if token:
             client.http.headers["Authorization"] = f"Bearer {token}"
         return client
@@ -1808,7 +1808,7 @@ class TestResilience:
 
         def factory(token: str | None) -> IrrigationClient:
             client = IrrigationClient(base_url="http://testserver", token=token or "")
-            client.http = TestClient(application, raise_server_exceptions=False)
+            client.http = cast("httpx.Client", TestClient(application, raise_server_exceptions=False))
             return client
 
         async def scenario() -> None:

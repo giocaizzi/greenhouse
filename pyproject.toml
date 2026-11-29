@@ -35,15 +35,12 @@ greenhouse-cli = { workspace = true }
 
 [tool.uv]
 default-groups = ["dev"]
-# Transitive pins, not imported by greenhouse code. mcp: >=1.28.1 clears PYSEC-2026-3481/3482/3483;
-# <2 because fastapi-mcp 0.4.0 (latest) constructs `mcp.server.lowlevel.Server(name, version)`, which
-# mcp 2.x rejects (TypeError at mount). Lift the ceiling when fastapi-mcp supports mcp 2.
-constraint-dependencies = ["mcp>=1.28.1,<2"]
 
 [dependency-groups]
 dev = [
     "hypothesis>=6.170.14",
     "import-linter>=2.15",
+    "jsonschema>=4.26",
     "mypy>=2.4.1",
     "pytest>=9.1.1",
     "pytest-cov>=5.0",
@@ -51,6 +48,7 @@ dev = [
     "pytest-xdist>=3.6",
     "ruff>=0.16.3",
     "time-machine>=3.6.0",
+    "types-jsonschema>=4.26",
 ]
 
 [tool.pytest.ini_options]
@@ -58,11 +56,6 @@ testpaths = ["tests"]
 # A hung test fails with a traceback after 5 min instead of eating the CI job (slowest golden test ~40 s locally).
 timeout = 300
 pythonpath = ["libs/greenhouse-core", "libs/greenhouse-server", "libs/greenhouse-cli", "tests"]
-# fastapi-mcp 0.4.0 (types.py) calls the deprecated BaseModel.__get_pydantic_core_schema__ at import; nothing to fix
-# on our side until it is replaced or fixed upstream (#119). Any other warning stays visible.
-filterwarnings = [
-    "ignore:The `__get_pydantic_core_schema__` method of the `BaseModel` class is deprecated:pydantic.warnings.PydanticDeprecatedSince211",
-]
 markers = ["dotenv: keep Settings' real `.env` loading (tests/conftest.py disables it for every other test)"]
 
 [tool.mypy]
@@ -83,7 +76,7 @@ explicit_package_bases = true
 [[tool.mypy.overrides]]
 # Third-party packages with neither stubs nor py.typed — the only untyped imports. Targeted,
 # so a new untyped dependency fails loudly instead of silently becoming Any.
-module = ["tinytuya", "tinytuya.*", "apscheduler.*", "fastapi_mcp", "fastapi_mcp.*"]
+module = ["tinytuya", "tinytuya.*", "apscheduler.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

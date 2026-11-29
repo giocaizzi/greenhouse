@@ -59,7 +59,7 @@ from server.test_contract_web_html import (
 )
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2
     from fastapi.testclient import TestClient
 
 ADHOC_JOB = "adhoc_contract_job"
@@ -690,7 +690,7 @@ def _apply_setup(app: FastAPI, setup: SetupHook | None) -> None:
         session.close()
 
 
-def _send(case: Mut, client: TestClient, engine: Engine) -> tuple[Snapshot, httpx.Response, Snapshot, list[str]]:
+def _send(case: Mut, client: TestClient, engine: Engine) -> tuple[Snapshot, httpx2.Response, Snapshot, list[str]]:
     """Send ``case``'s request (inside a paused running scheduler when it asks for one).
 
     Returns the DB snapshot before, the response, the snapshot after and the job ids after.
@@ -743,7 +743,7 @@ def _run(
     url: str,
     form: dict[str, Any] | None = None,
     setup: SetupHook | None = None,
-) -> tuple[FastAPI, httpx.Response, dict[str, dict[str, object]]]:
+) -> tuple[FastAPI, httpx2.Response, dict[str, dict[str, object]]]:
     app, client = make_client()
     _apply_setup(app, setup)
     engine = app.state.session_factory.kw["bind"]

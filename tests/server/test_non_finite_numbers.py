@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    import httpx
+    import httpx2
     from fastapi.testclient import TestClient
 
 
@@ -23,9 +23,9 @@ def cid(client: TestClient) -> int:
 def test_api_bodies_refuse_non_finite_numbers(client: TestClient, cid: int, bad: str) -> None:
     """API bodies refuse non finite numbers."""
 
-    def put(method: str, url: str, body: str) -> httpx.Response:
+    def put(method: str, url: str, body: str) -> httpx2.Response:
         # mypy resolves starlette's TestClient.request to an Any return; pin the real type here.
-        resp: httpx.Response = client.request(method, url, content=body, headers={"Content-Type": "application/json"})
+        resp: httpx2.Response = client.request(method, url, content=body, headers={"Content-Type": "application/json"})
         return resp
 
     assert (
