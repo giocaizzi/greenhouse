@@ -213,6 +213,12 @@
    false
   ],
   [
+   2,
+   "skip",
+   "cooldown",
+   false
+  ],
+  [
    3,
    "skip",
    "cooldown",

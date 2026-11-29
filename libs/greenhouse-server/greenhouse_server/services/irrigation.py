@@ -30,6 +30,7 @@ from greenhouse_core.plant_db import PlantDatabase, plant_care_data
 from greenhouse_core.repository import IrrigationRepository
 from greenhouse_server.services.actuation_gates import first_gate_block
 from greenhouse_server.services.alerts import raise_alert, sync_cluster_alerts
+from greenhouse_server.services.decision_audit import restore_decision_log
 from greenhouse_server.services.health_monitor import DeviceHealthMonitor
 from greenhouse_server.services.irrigation_jobs import _schedule_leak_check, record_leak_check_armed
 from greenhouse_server.services.maintenance import AlertFinding, collect_learning_alerts, collect_maintenance_alerts
@@ -255,6 +256,8 @@ class IrrigationService:
         self._plant_db = plant_db
         self._health_monitor = hooks.get("health_monitor")
         self._notifier = hooks.get("notifier")
+        # The last decision whose ``decision_logs`` row is not committed yet: a crash's rollback re-inserts it.
+        self._uncommitted_decision: tuple[IrrigationDecision, TriggeredBy] | None = None
 
     def _resolve_temperature(
         self,
@@ -296,13 +299,12 @@ class IrrigationService:
     def _decide(self, cluster_id: int, temp: float, *, force: bool) -> "IrrigationDecision | None":
         """Run (and persist) the engine; ``force`` records a manual trigger and bypasses quiet hours."""
         logic = IrrigationLogic(self._repo, self._plant_db, weather_client=self._weather)
-        return logic.decide_for_cluster(
-            cluster_id,
-            current_temp=temp,
-            persist=True,
-            triggered_by=TRIGGERED_BY_MANUAL if force else TRIGGERED_BY_AUTO,
-            bypass_quiet_hours=force,
+        triggered_by = TRIGGERED_BY_MANUAL if force else TRIGGERED_BY_AUTO
+        decision = logic.decide_for_cluster(
+            cluster_id, current_temp=temp, persist=True, triggered_by=triggered_by, bypass_quiet_hours=force
         )
+        self._uncommitted_decision = (decision, triggered_by) if decision is not None else None
+        return decision
 
     def _log_decision_skip(self, cluster_id: int, decision: "IrrigationDecision") -> None:
         """Record an automatic skip in the activity log (no payload, unlike the health-gate skip)."""
@@ -390,6 +392,7 @@ class IrrigationService:
         if act.triggered_by != TRIGGERED_BY_AUTO:
             record_leak_check_armed(self._repo, act.irrigator, started_at, triggered_by=act.triggered_by)
         self._repo.commit()
+        self._uncommitted_decision = None  # the row is durable now, with the run's start
 
     @staticmethod
     def _arm_follow_ups(act: _Actuation, started_at: int) -> None:
@@ -656,11 +659,14 @@ class IrrigationService:
             self._repo.resolve_alert(stale.id)
 
     def _record_check_failure(self, cluster_id: int, cluster_name: str, exc: Exception) -> CheckResult:
-        """Roll back the crashed cluster alone, log it, raise ``check_failed`` and commit.
+        """Roll back the crashed cluster alone (its decision row kept), log it, raise ``check_failed``, commit.
 
         Called from inside the ``except`` block; the exception is passed explicitly so the traceback is kept.
         """
         self._repo.rollback()
+        lost = self._uncommitted_decision
+        if lost is not None and lost[0].cluster_id == cluster_id:  # invariant 6: keep the evaluation's row
+            restore_decision_log(self._repo, lost[0], triggered_by=lost[1])
         logger.error("Check failed for cluster %s", cluster_id, exc_info=exc)
         self._repo.upsert_alert(
             f"{CHECK_FAILED_ALERT_CODE}:cluster:{cluster_id}",

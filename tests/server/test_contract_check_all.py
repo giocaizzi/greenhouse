@@ -153,6 +153,30 @@ def test_crash_after_writes_rolls_back_only_the_failing_cluster(
     assert_golden_json("orchestration/check_all_crash_after_writes.json", summary)
 
 
+def test_crashed_cluster_keeps_the_decision_log_of_its_evaluation(
+    three_dry_clusters: Pipeline, tx_log: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Server B3 (invariant 6): a crash after the decision no longer erases its ``decision_logs`` row.
+
+    With the global dry run on, every run becomes a ``dry_run_global`` skip, so nothing commits
+    before the per-cluster commit: Bravo's crash rolled its decision row back with the rest. The
+    rollback now re-inserts the decision as it stood (here the gate's skip), not actuated.
+    """
+    p = three_dry_clusters
+    p.api("PUT", "/api/v1/preferences", {"dry_run_global": True})
+    _crash_after_check(monkeypatch, tx_log, failing={2})
+    resp = p.call("POST", "/api/v1/check")
+    assert [r["action"] for r in resp["response"]["results"]] == ["skip", "error", "skip"]
+    summary = _summary(p, tx_log)
+    assert summary["decision_logs"] == [
+        (1, "skip", "dry_run_global", False),
+        (2, "skip", "dry_run_global", False),
+        (3, "skip", "dry_run_global", False),
+    ]
+    assert summary["start_events_by_irrigator"] == []
+    assert (2, "decision_skip") not in summary["activity"]  # the rest of the cluster's work stays rolled back
+
+
 def test_crash_in_first_cluster_does_not_block_later_ones(
     three_dry_clusters: Pipeline, tx_log: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
