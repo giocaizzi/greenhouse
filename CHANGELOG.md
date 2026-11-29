@@ -4,6 +4,18 @@ All notable changes to this project are tracked here. Managed automatically by
 [release-please](https://github.com/googleapis/release-please) from
 [Conventional Commits](https://www.conventionalcommits.org/) — do not hand-edit.
 
+## [8.0.0](https://github.com/giocaizzi/greenhouse/compare/v7.0.0...v8.0.0) (2026-11-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** `GET /api/v1/clusters`, `/clusters/{id}/plants`, `/clusters/{id}/sensors` and `/scheduler/jobs` return objects (`clusters`, `plants`, `sensors`, `jobs` keys) instead of bare arrays; the JSON output of `greenhouse cluster list`, `plant list --cluster`, `sensor list --cluster` and `scheduler status` changes accordingly.
+
+### Added
+
+* **api:** return objects from the list endpoints ([#245](https://github.com/giocaizzi/greenhouse/issues/245)) ([7254a12](https://github.com/giocaizzi/greenhouse/commit/7254a120a91ec809a39baa5c7fdf81415e0f08c2))
+* **mcp:** serve /mcp with FastMCP 4 on MCP SDK 2 ([#246](https://github.com/giocaizzi/greenhouse/issues/246)) ([1ee85f9](https://github.com/giocaizzi/greenhouse/commit/1ee85f9b687a06bbff9387ac661757cc9d66042c)), closes [#119](https://github.com/giocaizzi/greenhouse/issues/119)
+
 ## [7.0.0](https://github.com/giocaizzi/greenhouse/compare/v6.7.1...v7.0.0) (2026-11-25)
 
 
