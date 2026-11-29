@@ -17,7 +17,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from greenhouse_core.constants import (
+    DEFAULT_SYNC_INTERVAL_MINUTES,
     LEAK_CHECK_DELAY_SECONDS,
+    LEAK_CHECK_RETRY_AFTER_SYNC_SECONDS,
     LEAK_CHECK_SETTLE_SECONDS,
     LEAK_HOLD_HOURS,
     SECONDS_PER_HOUR,
@@ -36,6 +38,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger("greenhouse_server.services.irrigation")
 
 LEAK_CHECK_ACTIVITY_CODE = "leak_check"
+# Written when a check could judge none of the cluster's sensors: it is not a done marker, the check stays owed.
+LEAK_CHECK_INCONCLUSIVE_ACTIVITY_CODE = "leak_check_inconclusive"
+# The scheduler's sensor sync job: an inconclusive check is retried once after its next run.
+SENSOR_SYNC_JOB_ID = "sensor_sync"
 # Written when a non-automatic start (a forced ``/irrigate``, a manual start) arms a leak check. An automatic
 # start needs no marker — its ``start``/``auto`` event already proves a check was armed — but a
 # ``start``/``manual`` event may also be a logged hand-watering (no pump, no check), so those
@@ -86,7 +92,9 @@ def leak_check_after_seconds(run_minutes: int | None) -> int:
     return max(LEAK_CHECK_DELAY_SECONDS, run_minutes * SECONDS_PER_MINUTE + LEAK_CHECK_SETTLE_SECONDS)
 
 
-def _run_leak_check(cluster_id: int, started_at: int, after_seconds: int = LEAK_CHECK_DELAY_SECONDS) -> None:
+def _run_leak_check(
+    cluster_id: int, started_at: int, after_seconds: int = LEAK_CHECK_DELAY_SECONDS, *, retry: bool = False
+) -> None:
     """Scheduler job: run the post-irrigation leak check once, then mark it done.
 
     Idempotent: skips when the check for this start already completed (a
@@ -95,6 +103,11 @@ def _run_leak_check(cluster_id: int, started_at: int, after_seconds: int = LEAK_
     own effects, so a failed check leaves no marker and is re-armed on the
     next startup. ``after_seconds`` is the observation window after the start
     (see :func:`leak_check_after_seconds`).
+
+    A check that could judge none of the cluster's sensors (their rows land in SQLite at sync
+    time, so a 30-min window is often still empty) is not done: it writes a
+    ``leak_check_inconclusive`` row and no marker, so a restart still re-arms it, and the first
+    run (not a ``retry``) schedules one retry after the next sensor sync.
     """
     from greenhouse_server.scheduler import _app  # noqa: PLC0415 — circular; see the module docstring
 
@@ -106,26 +119,93 @@ def _run_leak_check(cluster_id: int, started_at: int, after_seconds: int = LEAK_
         if _leak_check_done(repo, cluster_id, started_at):
             logger.debug("Leak check for cluster %d start %d already done", cluster_id, started_at)
             return
-        alerts = LeakDetectionService(
+        detector = LeakDetectionService(
             repo,
             _app.state.plant_db,
             notifier=getattr(_app.state, "ntfy_notifier", None),
             after_window_seconds=after_seconds,
-        ).check_after_irrigation(cluster_id, started_at)
-        repo.add_activity_event(
-            source=SOURCE_LEAK,
-            entity_type=ENTITY_CLUSTER,
-            entity_id=cluster_id,
-            code=LEAK_CHECK_ACTIVITY_CODE,
-            message=(
-                f"post-irrigation leak check: {len(alerts)} sensor(s) flagged"
-                if alerts
-                else "post-irrigation leak check: no leak found"
-            ),
-            severity="info",
-            payload={"started_at": started_at, "flagged_sensor_ids": [a.entity_id for a in alerts]},
         )
+        alerts = detector.check_after_irrigation(cluster_id, started_at)
+        inconclusive = detector.inconclusive_sensor_ids
+        if inconclusive and len(inconclusive) == len(repo.get_sensors_in_cluster(cluster_id)):
+            _record_leak_check_inconclusive(repo, cluster_id, started_at, inconclusive, retrying=not retry)
+            session.commit()
+            if not retry:
+                _schedule_leak_check_retry(cluster_id, started_at, after_seconds)
+            return
+        _record_leak_check_done(repo, cluster_id, started_at, [a.entity_id for a in alerts], inconclusive)
         session.commit()
+
+
+def _record_leak_check_done(
+    repo: IrrigationRepository, cluster_id: int, started_at: int, flagged: list[int | None], inconclusive: list[int]
+) -> None:
+    """Write the ``leak_check`` done marker, naming the sensors it could not judge (the caller commits)."""
+    message = f"{len(flagged)} sensor(s) flagged" if flagged else "no leak found"
+    payload: dict[str, object] = {"started_at": started_at, "flagged_sensor_ids": flagged}
+    if inconclusive:
+        message += f"; {len(inconclusive)} sensor(s) lacked readings"
+        payload["inconclusive_sensor_ids"] = inconclusive
+    repo.add_activity_event(
+        source=SOURCE_LEAK,
+        entity_type=ENTITY_CLUSTER,
+        entity_id=cluster_id,
+        code=LEAK_CHECK_ACTIVITY_CODE,
+        message=f"post-irrigation leak check: {message}",
+        severity="info",
+        payload=payload,
+    )
+
+
+def _record_leak_check_inconclusive(
+    repo: IrrigationRepository, cluster_id: int, started_at: int, sensor_ids: list[int], *, retrying: bool
+) -> None:
+    """Log a check that had nothing to judge; it is no done marker, so the check stays owed (the caller commits)."""
+    logger.info(
+        "Leak check for cluster %d start %d inconclusive: no sensor had enough readings", cluster_id, started_at
+    )
+    repo.add_activity_event(
+        source=SOURCE_LEAK,
+        entity_type=ENTITY_CLUSTER,
+        entity_id=cluster_id,
+        code=LEAK_CHECK_INCONCLUSIVE_ACTIVITY_CODE,
+        message=(
+            f"post-irrigation leak check inconclusive: {len(sensor_ids)} sensor(s) lacked readings"
+            + ("; retrying after the next sync" if retrying else "")
+        ),
+        severity="warning",
+        payload={"started_at": started_at, "inconclusive_sensor_ids": sensor_ids},
+    )
+
+
+def _schedule_leak_check_retry(cluster_id: int, started_at: int, after_seconds: int) -> None:
+    """Run an inconclusive check once more, ``LEAK_CHECK_RETRY_AFTER_SYNC_SECONDS`` after the next sensor sync.
+
+    Skips silently when the scheduler is not running; the restart re-arm still covers the check.
+    """
+    try:
+        from greenhouse_server.scheduler import scheduler  # noqa: PLC0415 — circular; see the module docstring
+
+        if not scheduler.running:
+            return
+        sync = scheduler.get_job(SENSOR_SYNC_JOB_ID)
+        next_sync = (
+            sync.next_run_time.timestamp()
+            if sync is not None and sync.next_run_time is not None
+            else _time.time() + DEFAULT_SYNC_INTERVAL_MINUTES * SECONDS_PER_MINUTE
+        )
+        scheduler.add_job(
+            _run_leak_check,
+            "date",
+            run_date=datetime.fromtimestamp(next_sync + LEAK_CHECK_RETRY_AFTER_SYNC_SECONDS, tz=UTC),
+            args=[cluster_id, started_at, after_seconds],
+            kwargs={"retry": True},
+            id=f"leak-check-{cluster_id}-{started_at}-retry",
+            name=f"Leak check retry cluster {cluster_id}",
+            replace_existing=True,
+        )
+    except Exception:
+        logger.debug("Could not schedule the leak check retry for cluster %d", cluster_id, exc_info=True)
 
 
 def _add_leak_check_job(
