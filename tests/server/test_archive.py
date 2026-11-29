@@ -70,9 +70,9 @@ def test_archive_then_restore_keeps_id_readings_and_assignments(seeded: TestClie
     """Archived: hidden from listings, still there with include_archived; restored: same id and history."""
     assert seeded.delete(SENSOR_URL).status_code == HTTPStatus.OK
 
-    assert seeded.get("/api/v1/clusters/1/sensors").json() == []
+    assert seeded.get("/api/v1/clusters/1/sensors").json() == {"cluster_id": 1, "sensors": []}
     assert seeded.get("/api/v1/sensors").json()["sensors"] == []
-    archived = seeded.get("/api/v1/clusters/1/sensors?include_archived=true").json()
+    archived = seeded.get("/api/v1/clusters/1/sensors?include_archived=true").json()["sensors"]
     assert [(s["id"], s["archived_at"]) for s in archived] == [(1, FROZEN_TS)]
 
     restored = seeded.post(f"{SENSOR_URL}/restore")
@@ -110,7 +110,7 @@ def test_purge_needs_a_prior_archive(seeded: TestClient, repo: IrrigationReposit
     seeded.delete(SENSOR_URL)
     assert seeded.delete(f"{SENSOR_URL}?purge=true").status_code == HTTPStatus.OK
 
-    assert seeded.get("/api/v1/clusters/1/sensors?include_archived=true").json() == []
+    assert seeded.get("/api/v1/clusters/1/sensors?include_archived=true").json() == {"cluster_id": 1, "sensors": []}
     assert repo.get_recent_readings(1, hours=24) == []
     assert len(_events(repo, "sensor_purged")) == 1
     again = seeded.post(
@@ -155,7 +155,7 @@ def test_plant_archive_restore_and_purge(seeded: TestClient, repo: IrrigationRep
     assert seeded.delete(f"{PLANT_URL}?purge=true").status_code == HTTPStatus.CONFLICT
     assert seeded.delete(PLANT_URL).status_code == HTTPStatus.OK
 
-    assert seeded.get("/api/v1/clusters/1/plants").json() == []
+    assert seeded.get("/api/v1/clusters/1/plants").json() == {"cluster_id": 1, "plants": []}
     assert seeded.get("/api/v1/plants").json()["plants"] == []
     assert seeded.get(SENSOR_URL).json()["plant_id"] is None
     assert seeded.post("/api/v1/plants/health/snapshot").json()["rows_written"] == 0
@@ -166,7 +166,7 @@ def test_plant_archive_restore_and_purge(seeded: TestClient, repo: IrrigationRep
 
     seeded.delete(PLANT_URL)
     assert seeded.delete(f"{PLANT_URL}?purge=true").status_code == HTTPStatus.OK
-    assert seeded.get("/api/v1/clusters/1/plants?include_archived=true").json() == []
+    assert seeded.get("/api/v1/clusters/1/plants?include_archived=true").json() == {"cluster_id": 1, "plants": []}
 
 
 def test_a_sensor_cannot_be_linked_to_an_archived_plant(seeded: TestClient) -> None:
@@ -179,5 +179,5 @@ def test_a_sensor_cannot_be_linked_to_an_archived_plant(seeded: TestClient) -> N
 def test_web_delete_archives(seeded: TestClient) -> None:
     """The web UI's delete button archives too (same rule as the API default)."""
     assert seeded.delete("/clusters/1/sensors/1").status_code == HTTPStatus.OK
-    archived = seeded.get("/api/v1/clusters/1/sensors?include_archived=true").json()
+    archived = seeded.get("/api/v1/clusters/1/sensors?include_archived=true").json()["sensors"]
     assert archived[0]["archived_at"] == FROZEN_TS

@@ -75,7 +75,7 @@ class DashboardScreen(DataScreen):
                 SIGN_IN_NEEDED if self.gh.needs_sign_in else "Cannot reach the server — press r to retry."
             )
             return
-        summaries = await asyncio.gather(*(self._summary(cluster["id"]) for cluster in clusters))
+        summaries = await asyncio.gather(*(self._summary(cluster["id"]) for cluster in clusters["clusters"]))
         # Shielded: when an exclusive reload cancels this worker mid-rebuild, the rebuild still
         # finishes (holding the lock) instead of leaving half-mounted cards for the next one.
         # Nobody awaits it after such a cancel, so its failure is logged by the callback.

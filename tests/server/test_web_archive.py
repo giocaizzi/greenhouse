@@ -63,7 +63,7 @@ def test_move_blank_plant_detaches_now(seeded: TestClient, frozen_clock: time_ma
     seeded.post("/clusters/1/sensors/1/move", data={"plant_id": "", "effective_at": ""})
 
     assert _assignments(seeded) == [(1, FROZEN_TS, FROZEN_TS + HOUR)]
-    assert seeded.get("/api/v1/clusters/1/sensors").json()[0]["plant_id"] is None
+    assert seeded.get("/api/v1/clusters/1/sensors").json()["sensors"][0]["plant_id"] is None
 
 
 @pytest.mark.parametrize(
@@ -114,8 +114,8 @@ def test_restore_brings_sensor_and_plant_back(seeded: TestClient) -> None:
 
     assert (sensor.status_code, sensor.headers["location"]) == (HTTPStatus.SEE_OTHER, "/clusters/1#sensors")
     assert (plant.status_code, plant.headers["location"]) == (HTTPStatus.SEE_OTHER, "/clusters/1#plants")
-    assert [s["plant_id"] for s in seeded.get("/api/v1/clusters/1/sensors").json()] == [1]
-    assert sorted(p["id"] for p in seeded.get("/api/v1/clusters/1/plants").json()) == [1, 2]
+    assert [s["plant_id"] for s in seeded.get("/api/v1/clusters/1/sensors").json()["sensors"]] == [1]
+    assert sorted(p["id"] for p in seeded.get("/api/v1/clusters/1/plants").json()["plants"]) == [1, 2]
 
 
 @pytest.mark.parametrize(("path", "listing"), [("sensors/1", "sensors"), ("plants/2", "plants")])
@@ -129,7 +129,7 @@ def test_purge_needs_archive_first(seeded: TestClient, path: str, listing: str) 
     purged = seeded.delete(f"/clusters/1/{path}?purge=true")
 
     assert (purged.status_code, purged.text) == (HTTPStatus.OK, "")
-    remaining = seeded.get(f"/api/v1/clusters/1/{listing}?include_archived=true").json()
+    remaining = seeded.get(f"/api/v1/clusters/1/{listing}?include_archived=true").json()[listing]
     assert int(path.split("/")[1]) not in [r["id"] for r in remaining]
 
 

@@ -8,9 +8,9 @@ class DeviceEndpoints(Transport):
 
     # ── Irrigators ──
 
-    def list_irrigators(self) -> list[JSONObject]:
+    def list_irrigators(self) -> JSONObject:
         """List every irrigator (``GET /irrigators``)."""
-        return self._array("GET", "/api/v1/irrigators")
+        return self._object("GET", "/api/v1/irrigators")
 
     def add_irrigator(self, cluster_id: int, **kwargs: object) -> JSONObject:
         """Attach an irrigator to a cluster; ``None`` fields are omitted (``POST /clusters/{id}/irrigator``)."""
@@ -50,10 +50,10 @@ class DeviceEndpoints(Transport):
         """Add a sensor to a cluster; fields are sent as given (``POST /clusters/{id}/sensors``)."""
         return self._object("POST", f"/api/v1/clusters/{cluster_id}/sensors", json=kwargs)
 
-    def list_sensors(self, cluster_id: int, *, include_archived: bool = False) -> list[JSONObject]:
+    def list_sensors(self, cluster_id: int, *, include_archived: bool = False) -> JSONObject:
         """List a cluster's sensors, archived ones too on request (``GET /clusters/{id}/sensors``)."""
         params = {"include_archived": "true"} if include_archived else {}
-        return self._array("GET", f"/api/v1/clusters/{cluster_id}/sensors", params=params)
+        return self._object("GET", f"/api/v1/clusters/{cluster_id}/sensors", params=params)
 
     def update_sensor(self, cluster_id: int, sensor_id: int, **kwargs: object) -> JSONObject:
         """Patch a sensor; ``None`` fields are left unchanged (``PUT /clusters/{id}/sensors/{sensor_id}``)."""

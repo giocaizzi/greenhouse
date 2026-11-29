@@ -72,7 +72,7 @@ class TestSchedulerJobsListIncludesPausedFlag:
         """Paused flag false initially."""
         resp = client.get("/api/v1/scheduler/jobs")
         assert resp.status_code == HTTPStatus.OK
-        check_all = next((j for j in resp.json() if j["id"] == CHECK_ALL_JOB_ID), None)
+        check_all = next((j for j in resp.json()["jobs"] if j["id"] == CHECK_ALL_JOB_ID), None)
         assert check_all is not None
         assert check_all["paused"] is False
 
@@ -80,7 +80,7 @@ class TestSchedulerJobsListIncludesPausedFlag:
         """Paused flag true after pause."""
         client.post("/api/v1/scheduler/pause")
         resp = client.get("/api/v1/scheduler/jobs")
-        check_all = next((j for j in resp.json() if j["id"] == CHECK_ALL_JOB_ID), None)
+        check_all = next((j for j in resp.json()["jobs"] if j["id"] == CHECK_ALL_JOB_ID), None)
         assert check_all is not None
         assert check_all["paused"] is True
         assert check_all["next_run_time"] is None
@@ -124,7 +124,7 @@ class TestPausePersistsAcrossRestart:
             # up paused, and GET /jobs must report it as such.
             app2 = _new_app_with_engine(engine)
             with TestClient(app2, raise_server_exceptions=False) as c2:
-                jobs = c2.get("/api/v1/scheduler/jobs").json()
+                jobs = c2.get("/api/v1/scheduler/jobs").json()["jobs"]
                 check_all = next((j for j in jobs if j["id"] == CHECK_ALL_JOB_ID), None)
                 assert check_all is not None, "check_all job not registered on restart"
                 assert check_all["paused"] is True

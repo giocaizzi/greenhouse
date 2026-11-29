@@ -69,4 +69,4 @@ def test_web_forms_refuse_non_finite_numbers(client: TestClient, cid: int, bad: 
     assert resp.status_code == HTTPStatus.BAD_REQUEST
     resp = client.post(f"/clusters/{cid}/irrigate", data={"dry_run": "1", "temp_override": bad}, headers=html)
     assert resp.status_code == HTTPStatus.BAD_REQUEST
-    assert client.get(f"/api/v1/clusters/{cid}/plants").json() == []
+    assert client.get(f"/api/v1/clusters/{cid}/plants").json() == {"cluster_id": cid, "plants": []}

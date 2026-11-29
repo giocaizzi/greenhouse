@@ -75,10 +75,10 @@ def plant_list(
         output(call(ctx, lambda c: c.list_plants(cluster, include_archived=archived)))
     else:
         clusters = call(ctx, lambda c: c.list_clusters())
-        for cl in clusters:
+        for cl in clusters["clusters"]:
             plants = call(ctx, methodcaller("list_plants", cl["id"], include_archived=archived))
-            if plants:
-                output({"cluster": cl["name"], "plants": plants})
+            if plants["plants"]:
+                output({"cluster": cl["name"], "plants": plants["plants"]})
 
 
 @plant_app.command("sync")

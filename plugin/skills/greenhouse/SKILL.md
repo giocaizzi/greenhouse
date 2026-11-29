@@ -38,7 +38,7 @@ Every check produces one `IrrigationDecision` with a `reasons: list[Reason]` tra
 
 ## How to use the bundled MCP tools
 
-Every `/api/v1` endpoint on the server is exposed as an MCP tool by `fastapi-mcp`. You don't need to memorize names — list the tools at the start of the session if you're unsure. Common moves:
+Every `/api/v1` endpoint on the server is exposed as an MCP tool by `fastapi-mcp`. You don't need to memorize names — list the tools at the start of the session if you're unsure. The four collection reads answer an object, never a bare array: `clusters` → `{"clusters": [...]}`, `clusters/{id}/plants` → `{"cluster_id": N, "plants": [...]}`, `clusters/{id}/sensors` → `{"cluster_id": N, "sensors": [...]}`, `scheduler/jobs` → `{"jobs": [...]}`. Common moves:
 
 | User intent | What to call |
 |---|---|
@@ -108,7 +108,7 @@ Don't preload these. The endpoint catalogue isn't here on purpose — the MCP to
 
 ## Common pitfalls
 
-- **"It silently failed"** is almost never silent. Check `clusters/{id}/decisions` for the latest evaluation — the engine writes a log row even when it skips. If there's no row in the expected window, the scheduler didn't fire — check `health/system` and `scheduler/jobs`. In `scheduler/jobs`, `paused: true` means explicitly paused (only `check_all`, via `scheduler/pause`, mirrored by `preferences.scheduler_paused`); a null `next_run_time` on an un-paused job means the scheduler itself isn't running (`scheduler_running: false` on `health`), not that the job is paused. Pause/resume work (and persist) even while the scheduler is stopped. `core: true` marks a built-in job: `DELETE scheduler/jobs/{id}` refuses it with 409 — pause `check_all` instead.
+- **"It silently failed"** is almost never silent. Check `clusters/{id}/decisions` for the latest evaluation — the engine writes a log row even when it skips. If there's no row in the expected window, the scheduler didn't fire — check `health/system` and `scheduler/jobs` (read `jobs[]`). In `scheduler/jobs`, `paused: true` means explicitly paused (only `check_all`, via `scheduler/pause`, mirrored by `preferences.scheduler_paused`); a null `next_run_time` on an un-paused job means the scheduler itself isn't running (`scheduler_running: false` on `health`), not that the job is paused. Pause/resume work (and persist) even while the scheduler is stopped. `core: true` marks a built-in job: `DELETE scheduler/jobs/{id}` refuses it with 409 — pause `check_all` instead.
 - **Don't delete built-in scheduler jobs.** `DELETE scheduler/jobs/{id}` returns 409 for the jobs registered at startup (`check_all`, `sensor_sync`, `sensor_anomaly`, `device_health_monitor`, `plant_health_snapshot`, `alert_digest`); to stop automatic irrigation use `scheduler/pause`. Only ad-hoc one-shot jobs (pump watchers, leak checks) are deletable; an id containing `/` works (percent-encode it as one path segment).
 - **Don't average sensors in a cluster** when interpreting state — the engine judges each sensor's latest reading against its own plant's band and the driest one decides, and so should you when explaining results back to the user. A device soil-dry alarm (`water_warning`) beside over-watered soil is not acted on (`over_watering` skip, alarm recorded); beside a plant that merely reads above its band it is noted and the soil rule decides.
 - **Refusals are explicit, not silent no-ops.** Report the error to the user instead of retrying blindly:

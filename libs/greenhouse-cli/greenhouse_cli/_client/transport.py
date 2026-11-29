@@ -120,7 +120,3 @@ class Transport:
     def _object(self, method: str, path: str, **kwargs: Unpack[RequestOptions]) -> JSONObject:
         """Send a request whose endpoint answers with a JSON object."""
         return cast("JSONObject", self._request(method, path, **kwargs))
-
-    def _array(self, method: str, path: str, **kwargs: Unpack[RequestOptions]) -> list[JSONObject]:
-        """Send a request whose endpoint answers with a JSON array of objects."""
-        return cast("list[JSONObject]", self._request(method, path, **kwargs))

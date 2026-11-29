@@ -59,6 +59,12 @@ class ClusterResponse(ClusterBase):
     created_at: int
 
 
+class ClusterListResponse(BaseModel):
+    """Every cluster, ordered by name."""
+
+    clusters: list[ClusterResponse]
+
+
 # Forward references to schemas defined further down — populated via
 # model_rebuild() at the end of this module.
 class ClusterDetailResponse(BaseModel):
@@ -141,6 +147,13 @@ class PlantListResponse(BaseModel):
 
     plants: list[PlantResponse]
     next_cursor: int | None = None
+
+
+class ClusterPlantListResponse(BaseModel):
+    """A cluster's plants (empty for an unknown cluster); archived ones only on request."""
+
+    cluster_id: int
+    plants: list[PlantResponse]
 
 
 class SyncPlantsRequest(BaseModel):
@@ -284,6 +297,13 @@ class SensorListResponse(BaseModel):
 
     sensors: list[SensorResponse]
     next_cursor: int | None = None
+
+
+class ClusterSensorListResponse(BaseModel):
+    """A cluster's sensors (empty for an unknown cluster); archived ones only on request."""
+
+    cluster_id: int
+    sensors: list[SensorResponse]
 
 
 # --- Sensor Assignment History ---
@@ -718,6 +738,12 @@ class SchedulerJobResponse(BaseModel):
     paused: bool = False
     # Built-in job registered at startup: cannot be deleted (409) — pause instead.
     core: bool = False
+
+
+class SchedulerJobListResponse(BaseModel):
+    """Every job registered with the scheduler."""
+
+    jobs: list[SchedulerJobResponse]
 
 
 class SchedulerStateResponse(BaseModel):

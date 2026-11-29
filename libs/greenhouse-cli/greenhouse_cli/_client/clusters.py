@@ -27,9 +27,9 @@ class ClusterEndpoints(Transport):
         body = {"name": name, "location": location, "environment": environment}
         return self._object("POST", "/api/v1/clusters", json=body)
 
-    def list_clusters(self) -> list[JSONObject]:
+    def list_clusters(self) -> JSONObject:
         """List every cluster (``GET /clusters``)."""
-        return self._array("GET", "/api/v1/clusters")
+        return self._object("GET", "/api/v1/clusters")
 
     def get_cluster(self, cluster_id: int) -> JSONObject:
         """Fetch one cluster record (``GET /clusters/{id}``)."""
@@ -54,10 +54,10 @@ class ClusterEndpoints(Transport):
         """Add a plant to a cluster; fields are sent as given (``POST /clusters/{id}/plants``)."""
         return self._object("POST", f"/api/v1/clusters/{cluster_id}/plants", json=kwargs)
 
-    def list_plants(self, cluster_id: int, *, include_archived: bool = False) -> list[JSONObject]:
+    def list_plants(self, cluster_id: int, *, include_archived: bool = False) -> JSONObject:
         """List a cluster's plants, archived ones too on request (``GET /clusters/{id}/plants``)."""
         params = {"include_archived": "true"} if include_archived else {}
-        return self._array("GET", f"/api/v1/clusters/{cluster_id}/plants", params=params)
+        return self._object("GET", f"/api/v1/clusters/{cluster_id}/plants", params=params)
 
     def update_plant(self, cluster_id: int, plant_id: int, **kwargs: object) -> JSONObject:
         """Patch a plant; ``None`` fields are left unchanged (``PUT /clusters/{id}/plants/{plant_id}``)."""

@@ -87,5 +87,5 @@ def test_plant_edit_form_maps_blanks_to_none(seeded_client: TestClient) -> None:
         follow_redirects=False,
     )
     assert (resp.status_code, resp.headers["location"]) == (303, "/clusters/1#plants")
-    plant = seeded_client.get("/api/v1/clusters/1/plants").json()[0]
+    plant = seeded_client.get("/api/v1/clusters/1/plants").json()["plants"][0]
     assert (plant["category"], plant["ideal_temp_min"], plant["ideal_temp_max"]) == (None, 16.5, None)

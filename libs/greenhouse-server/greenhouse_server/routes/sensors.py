@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from greenhouse_core.models import Sensor
 from greenhouse_core.repository import InvalidMoveTimeError, NotArchivedError
 from greenhouse_core.schemas import (
+    ClusterSensorListResponse,
     CreateSensorRequest,
     MoveSensorRequest,
     SensorAssignmentListResponse,
@@ -112,13 +113,13 @@ def add_sensor(cluster_id: int, request: CreateSensorRequest, repo: RepoDep, reg
     return next(s for s in sensors if s.id == sensor_id)
 
 
-@router.get("/clusters/{cluster_id}/sensors", response_model=list[SensorResponse])
+@router.get("/clusters/{cluster_id}/sensors", response_model=ClusterSensorListResponse)
 def list_sensors(
     cluster_id: int,
     repo: RepoDep,
     *,
     include_archived: Annotated[bool, Query(description="Also list archived (soft-deleted) rows")] = False,
-) -> list[Sensor]:
+) -> ClusterSensorListResponse:
     """List every sensor registered to a cluster.
 
     Args:
@@ -126,9 +127,11 @@ def list_sensors(
         include_archived: Also list archived sensors (left out by default).
 
     Returns:
-        The cluster's sensors (empty for an unknown cluster).
+        An object with ``cluster_id`` and a ``sensors`` array of the cluster's
+        sensors (empty for an unknown cluster).
     """
-    return repo.get_sensors_in_cluster(cluster_id, include_archived=include_archived)
+    rows = repo.get_sensors_in_cluster(cluster_id, include_archived=include_archived)
+    return ClusterSensorListResponse(cluster_id=cluster_id, sensors=[SensorResponse.model_validate(s) for s in rows])
 
 
 @router.get("/clusters/{cluster_id}/sensors/{sensor_id}", response_model=SensorResponse, summary="Get a sensor by ID")

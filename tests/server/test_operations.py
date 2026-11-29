@@ -226,7 +226,7 @@ class TestSchedulerRoutes:
         """List jobs."""
         resp = client.get("/api/v1/scheduler/jobs")
         assert resp.status_code == HTTPStatus.OK
-        jobs = resp.json()
+        jobs = resp.json()["jobs"]
         assert isinstance(jobs, list)
         # Default jobs should be registered
         job_ids = [j["id"] for j in jobs]

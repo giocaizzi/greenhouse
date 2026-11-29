@@ -353,7 +353,7 @@ def test_mcp_tool_invocation_reaches_inner_endpoint(mcp_client_with_token: TestC
 
     Picks the `list_clusters` tool because it's a pure GET with no path/body
     params, so failure modes here are pinned to auth — not to argument
-    marshalling. With an empty DB it must return an empty JSON array.
+    marshalling. With an empty DB it must return an object with an empty ``clusters`` list.
     """
     result = _invoke_mcp_tool(
         mcp_client_with_token,
@@ -365,7 +365,7 @@ def test_mcp_tool_invocation_reaches_inner_endpoint(mcp_client_with_token: TestC
     payload = json.loads(result[0].text)
     # What matters here is that the inner call returned a 2xx body, not an
     # MCP error envelope containing "Invalid session" / "401".
-    assert payload == [], f"Expected empty cluster list, got: {payload!r}"
+    assert payload == {"clusters": []}, f"Expected empty cluster list, got: {payload!r}"
 
 
 def test_mcp_tool_invocation_rejects_garbage_bearer(mcp_client_with_token: TestClient) -> None:

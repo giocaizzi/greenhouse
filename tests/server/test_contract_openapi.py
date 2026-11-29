@@ -45,7 +45,7 @@ if typing.TYPE_CHECKING:
 # reviewed behavior-change commits (`fix(drift|consistency): …`) or description-only doc-contract
 # commits (`docs(api): …`) that also regenerate the golden.
 PHASE0_OPENAPI_SHA256 = (
-    "aa63db185961665b01636b8421b50cd94f0fa42d7ff92ae39bf8a0a20fdbd978"  # gitleaks:allow — content hash, not a secret
+    "ce62a1fa8f9579a91e2e4c411fe571c8ea469c424f8c7fc5b2534bd7d7067e80"  # gitleaks:allow — content hash, not a secret
 )
 # Headline counts of the pinned route table.
 API_OPERATION_COUNT = 87

@@ -9,6 +9,7 @@ from greenhouse_core.logic.plant_needs import normalize_moisture_target
 from greenhouse_core.models import Plant
 from greenhouse_core.repository import NotArchivedError, SameClusterMoveError
 from greenhouse_core.schemas import (
+    ClusterPlantListResponse,
     CreatePlantRequest,
     MovePlantRequest,
     PlantDetailResponse,
@@ -140,13 +141,13 @@ def add_plant(cluster_id: int, request: CreatePlantRequest, repo: RepoDep, plant
     return detail
 
 
-@router.get("/clusters/{cluster_id}/plants", response_model=list[PlantResponse])
+@router.get("/clusters/{cluster_id}/plants", response_model=ClusterPlantListResponse)
 def list_plants(
     cluster_id: int,
     repo: RepoDep,
     *,
     include_archived: Annotated[bool, Query(description="Also list archived (soft-deleted) rows")] = False,
-) -> list[Plant]:
+) -> ClusterPlantListResponse:
     """List every plant in a cluster.
 
     Args:
@@ -154,9 +155,11 @@ def list_plants(
         include_archived: Also list archived plants (left out by default).
 
     Returns:
-        The cluster's plants (empty for an unknown cluster).
+        An object with ``cluster_id`` and a ``plants`` array of the cluster's
+        plants (empty for an unknown cluster).
     """
-    return repo.get_plants_in_cluster(cluster_id, include_archived=include_archived)
+    rows = repo.get_plants_in_cluster(cluster_id, include_archived=include_archived)
+    return ClusterPlantListResponse(cluster_id=cluster_id, plants=[PlantResponse.model_validate(p) for p in rows])
 
 
 @router.put("/clusters/{cluster_id}/plants/{plant_id}", response_model=PlantDetailResponse, summary="Update a plant")

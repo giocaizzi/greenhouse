@@ -74,9 +74,9 @@ class OperationEndpoints(Transport):
         """Fetch the server health summary (``GET /health``)."""
         return self._object("GET", "/api/v1/health")
 
-    def scheduler_jobs(self) -> list[JSONObject]:
+    def scheduler_jobs(self) -> JSONObject:
         """List the scheduler's jobs (``GET /scheduler/jobs``)."""
-        return self._array("GET", "/api/v1/scheduler/jobs")
+        return self._object("GET", "/api/v1/scheduler/jobs")
 
     def delete_scheduler_job(self, job_id: str) -> JSONObject:
         """Remove a scheduler job (``DELETE /scheduler/jobs/{job_id}``).

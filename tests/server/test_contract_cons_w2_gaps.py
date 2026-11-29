@@ -57,7 +57,7 @@ def test_sync_route_commits_the_sync_writes_and_maps_the_stats(app: FastAPI, cli
     assert resp.json() == {"total_synced": 3, "total_new": 2, "total_live": 1, "errors": ["sensor 9: boom"]}
     assert [svc.hours for svc in calls] == [[6]]
     # A later request (fresh session) sees the row: the route committed it.
-    assert [c["name"] for c in client.get("/api/v1/clusters").json()] == ["written-by-sync"]
+    assert [c["name"] for c in client.get("/api/v1/clusters").json()["clusters"]] == ["written-by-sync"]
 
 
 def test_cluster_chart_data_unsupported_metric_is_400(client: TestClient) -> None:

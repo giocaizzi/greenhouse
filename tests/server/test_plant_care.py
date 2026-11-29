@@ -86,7 +86,7 @@ def test_web_form_create_opens_the_alert(client: TestClient) -> None:
     """The web form shares the rule with the API."""
     cid = _cluster(client)
     client.post(f"/clusters/{cid}/plants", data={"species": UNKNOWN_SPECIES}, follow_redirects=False)
-    (plant,) = client.get(f"/api/v1/clusters/{cid}/plants").json()
+    (plant,) = client.get(f"/api/v1/clusters/{cid}/plants").json()["plants"]
     assert len(_care_alerts(client, plant["id"])) == 1
 
 
@@ -172,7 +172,7 @@ def test_web_form_sets_and_validates_the_soil_target(client: TestClient) -> None
     """The web form stores the normalised target (blank clears it) and refuses a malformed one with a 400."""
     cid = _cluster(client)
     client.post(f"/clusters/{cid}/plants", data={"species": UNKNOWN_SPECIES, "soil_moisture_target": "40-20"})
-    (plant,) = client.get(f"/api/v1/clusters/{cid}/plants").json()
+    (plant,) = client.get(f"/api/v1/clusters/{cid}/plants").json()["plants"]
     assert plant["soil_moisture_target"] == "20-40"
     assert _care_alerts(client, plant["id"]) == []
     edit_url = f"/clusters/{cid}/plants/{plant['id']}/edit"
