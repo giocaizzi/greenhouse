@@ -379,6 +379,25 @@ def test_upsert_alert_refreshes_severity(repo: IrrigationRepository) -> None:
     assert (row.severity, row.title, row.message, row.occurrence_count) == ("critical", "New", "new msg", 2)
 
 
+def test_reopening_an_alert_rehomes_it_and_clears_the_acknowledgement(repo: IrrigationRepository) -> None:
+    """A resolved plant alert raised again after the plant moved reopens under the new cluster, unacknowledged."""
+    old_cluster, new_cluster = repo.add_cluster("Old"), repo.add_cluster("New")
+    plant_id = repo.add_plant(old_cluster, "Monstera deliciosa")
+    alert = repo.upsert_alert(
+        "gap:plant", ActivitySource.MAINTENANCE, "gap_code", "T", "m", cluster_id=old_cluster, plant_id=plant_id
+    )
+    repo.acknowledge_alert(alert.id)
+    repo.resolve_alert(alert.id)
+    repo.move_plant(plant_id, new_cluster)
+
+    row = repo.upsert_alert(
+        "gap:plant", ActivitySource.MAINTENANCE, "gap_code", "T", "m", cluster_id=new_cluster, plant_id=plant_id
+    )
+    assert (row.id, row.status, row.cluster_id, row.plant_id) == (alert.id, "open", new_cluster, plant_id)
+    assert (row.acknowledged_at, row.resolved_at) == (None, None)
+    assert [a.id for a in repo.list_alerts(cluster_id=new_cluster)] == [alert.id]
+
+
 def test_readings_around_puts_the_event_instant_in_both_windows(repo: IrrigationRepository) -> None:
     """repository-18: both windows are inclusive at the event timestamp (the row appears twice)."""
     sid = _probe(repo)
