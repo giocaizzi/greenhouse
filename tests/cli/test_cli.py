@@ -120,6 +120,16 @@ class TestPlantCommands:
 class TestErrorHandling:
     """Exit codes for server errors and alerting results."""
 
+    @pytest.mark.parametrize("value", ["nan", "inf"])
+    def test_non_finite_number_exits_1_without_traceback(self, patch_client: PatchClient, value: str) -> None:
+        """A non-finite float option is a clean ``Error:`` and exit 1, not an uncaught ``ValueError``."""
+        patch_client({})
+        result = runner.invoke(app, ["plant", "add", "a", "--cluster", "1", "--temp-min", value])
+        assert result.exit_code == 1
+        assert not isinstance(result.exception, ValueError)
+        assert "Error:" in result.output
+        assert "Invalid request" in result.output
+
 
 class TestClientLifecycle:
     """The HTTP client is always closed after a command."""

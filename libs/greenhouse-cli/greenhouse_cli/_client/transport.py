@@ -84,10 +84,11 @@ class Transport:
     http: httpx.Client
 
     def _send(self, method: str, path: str, **kwargs: Unpack[RequestOptions]) -> httpx.Response:
-        """Send one request; HTTP >= 400 and transport failures raise :class:`ServerError`.
+        """Send one request; HTTP >= 400, transport failures and unencodable bodies raise :class:`ServerError`.
 
         A refused connection, a timeout or any other transport error is status 0
-        (B-17); the CLI prints the error and exits 1, the TUI toasts it.
+        (B-17); so is a body httpx cannot encode (a non-finite float is not JSON).
+        The CLI prints the error and exits 1, the TUI toasts it.
         """
         try:
             resp = self.http.request(method, path, **kwargs)
@@ -97,6 +98,8 @@ class Transport:
             raise ServerError(0, f"Server did not respond in time: {e}") from None
         except httpx.TransportError as e:
             raise ServerError(0, f"Request to server failed: {e}") from None
+        except ValueError as e:  # building the request: e.g. nan / inf in a JSON body
+            raise ServerError(0, f"Invalid request: {e}") from None
 
         if resp.status_code >= HTTPStatus.BAD_REQUEST:
             try:
