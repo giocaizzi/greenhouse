@@ -16,12 +16,13 @@ if TYPE_CHECKING:
 
 
 class ConfirmScreen(ModalScreen[bool]):
-    """Yes/no confirmation for checks, stops, deletes, scheduler pause / resume and the plant-DB sync.
+    """Yes/no confirmation for checks, stops, deletes, purges, scheduler pause / resume and the plant-DB sync.
 
-    Confirmed: check / check-all, stop / stop-all, every delete, scheduler pause and resume, and
-    the plant-DB sync (P). Not every actuating key comes here: irrigate and water-now open their
-    own dialogs, and the sensor sync, the health snapshot, alert ack / resolve / re-scan and logout
-    run on the key press (see ``tests/golden/tui/actuation.json``).
+    Confirmed: check / check-all, stop / stop-all, every delete (plants and sensors are archived
+    this way), the purge of an archived plant or sensor, scheduler pause and resume, and the
+    plant-DB sync (P). Not every actuating key comes here: irrigate and water-now open their own
+    dialogs, and the sensor sync, the health snapshot, alert ack / resolve / re-scan, restoring an
+    archived plant or sensor (R) and logout run on the key press (see ``tests/golden/tui/actuation.json``).
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [

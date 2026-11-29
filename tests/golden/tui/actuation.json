@@ -528,9 +528,9 @@
  {
   "dialog": "ConfirmScreen",
   "dialog_detail": {
-   "confirm_label": "Delete",
+   "confirm_label": "Archive",
    "danger": true,
-   "message": "Delete plant [b]Nephrolepis exaltata[/b]?"
+   "message": "Archive plant [b]Nephrolepis exaltata[/b]? Restore it from Archived (A)."
   },
   "key": "delete",
   "screen": "cluster",
@@ -538,7 +538,7 @@
   "toasts": [
    [
     "information",
-    "Plant deleted"
+    "Plant archived"
    ]
   ],
   "writes": [
@@ -639,9 +639,9 @@
  {
   "dialog": "ConfirmScreen",
   "dialog_detail": {
-   "confirm_label": "Delete",
+   "confirm_label": "Archive",
    "danger": true,
-   "message": "Delete sensor [b]Nephrolepis probe[/b]? Its readings are kept."
+   "message": "Archive sensor [b]Nephrolepis probe[/b]? Its readings are kept. Restore it from Archived (A)."
   },
   "key": "delete",
   "screen": "cluster",
@@ -649,7 +649,7 @@
   "toasts": [
    [
     "information",
-    "Sensor deleted"
+    "Sensor archived"
    ]
   ],
   "writes": [
@@ -657,6 +657,44 @@
     "DELETE",
     "/api/v1/clusters/1/sensors/2",
     null
+   ]
+  ]
+ },
+ {
+  "dialog": "FormScreen",
+  "dialog_detail": {
+   "fields": [
+    "plant_id",
+    "effective_at"
+   ],
+   "note": "Readings before this time stay with the old plant. Times are in the UTC timezone; blank = now. Same plant = re-date the last move.",
+   "prefilled": {
+    "plant_id": "detach"
+   },
+   "submit_label": "Move",
+   "title": "Move sensor Spare probe"
+  },
+  "filled": {
+   "effective_at": "2026-04-15 09:00",
+   "plant_id": 6
+  },
+  "key": "M",
+  "screen": "cluster",
+  "tab": "tab-sensors",
+  "toasts": [
+   [
+    "information",
+    "Sensor moved"
+   ]
+  ],
+  "writes": [
+   [
+    "POST",
+    "/api/v1/clusters/1/sensors/5/move",
+    {
+     "effective_at": 1776243600,
+     "plant_id": 6
+    }
    ]
   ]
  },
@@ -969,6 +1007,21 @@
  {
   "dialog": null,
   "dialog_detail": null,
+  "key": "M",
+  "note": "nothing to move outside the Plants and Sensors tabs",
+  "screen": "cluster",
+  "tab": "tab-charts",
+  "toasts": [
+   [
+    "information",
+    "Nothing to move here — try the Plants or Sensors tab."
+   ]
+  ],
+  "writes": []
+ },
+ {
+  "dialog": null,
+  "dialog_detail": null,
   "key": "m",
   "screen": "cluster",
   "tab": "tab-charts",
@@ -1141,6 +1194,82 @@
     null
    ]
   ]
+ },
+ {
+  "dialog": null,
+  "dialog_detail": null,
+  "key": "R",
+  "note": "restores the plant under the cursor: no dialog; its sensors stay unlinked",
+  "screen": "archive",
+  "tab": null,
+  "toasts": [
+   [
+    "information",
+    "Restored Nephrolepis exaltata — its sensors stay unlinked: move them back with M on Sensors"
+   ]
+  ],
+  "writes": [
+   [
+    "POST",
+    "/api/v1/clusters/1/plants/2/restore",
+    null
+   ]
+  ]
+ },
+ {
+  "dialog": "ConfirmScreen",
+  "dialog_detail": {
+   "confirm_label": "Purge",
+   "danger": true,
+   "message": "Permanently delete sensor [b]Nephrolepis probe[/b] and all its readings? This cannot be undone."
+  },
+  "key": "delete",
+  "note": "purges the sensor under the cursor after the Purge confirmation",
+  "screen": "archive",
+  "tab": null,
+  "toasts": [
+   [
+    "information",
+    "Sensor purged"
+   ]
+  ],
+  "writes": [
+   [
+    "DELETE",
+    "/api/v1/clusters/1/sensors/2?purge=true",
+    null
+   ]
+  ]
+ },
+ {
+  "dialog": null,
+  "dialog_detail": null,
+  "key": "R",
+  "note": "empty table: no selection",
+  "screen": "archive",
+  "tab": null,
+  "toasts": [
+   [
+    "warning",
+    "Select a row first."
+   ]
+  ],
+  "writes": []
+ },
+ {
+  "dialog": null,
+  "dialog_detail": null,
+  "key": "delete",
+  "note": "empty table: no selection",
+  "screen": "archive",
+  "tab": null,
+  "toasts": [
+   [
+    "warning",
+    "Select a row first."
+   ]
+  ],
+  "writes": []
  },
  {
   "dialog": null,

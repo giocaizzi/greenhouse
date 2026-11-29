@@ -9,6 +9,10 @@
    "Static#alert-detail.panel",
    "Static#alerts-hint.hint"
   ],
+  "cluster_1_archive": [
+   "DataTable#archive-table",
+   "Static#archive-hint.hint"
+  ],
   "cluster_1_charts": [
    "Container#tabs-scroll",
    "DataTable#decisions-table",

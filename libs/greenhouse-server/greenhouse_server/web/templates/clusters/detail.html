@@ -635,6 +635,10 @@
         {"name": "interval_hours", "label": "Interval (hours)", "kind": "number", "min": 1},
         {"name": "auto_run", "label": "Irrigate automatically", "kind": "tri_bool",
          "hint": "Off: the hourly check still decides, but never starts the irrigator. Manual starts always work."},
+        {"name": "daily_cap_minutes", "label": "Daily cap (min)", "kind": "number", "min": 0, "none_label": "no cap",
+         "hint": "Most minutes of watering per 24 h. Blank inherits the global cap."},
+        {"name": "max_events_per_day", "label": "Max events per day", "kind": "number", "min": 0, "none_label": "no cap",
+         "hint": "Most starts per 24 h. Blank inherits the global cap."},
         {"name": "quiet_start_hour", "label": "Quiet start (hour 0–23)", "kind": "number", "min": 0, "max": 23, "none_label": "off"},
         {"name": "quiet_end_hour", "label": "Quiet end (hour 0–23)", "kind": "number", "min": 0, "max": 23, "none_label": "off"},
       ] %}

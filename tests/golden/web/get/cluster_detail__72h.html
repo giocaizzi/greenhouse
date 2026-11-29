@@ -1108,6 +1108,65 @@
 
 
 
+<div class="config-field" data-source="global" id="config-field-daily_cap_minutes">
+  <label for="cfg-daily_cap_minutes" class="config-field__label">
+    <span class="config-field__name">Daily cap (min)</span>
+    
+      <span class="badge-muted config-field__source" title="Inherited from global">
+        <span class="rel-arrow" aria-hidden="true">↳</span>
+        global
+      </span>
+    
+  </label>
+
+  
+    <input type="number"
+           id="cfg-daily_cap_minutes"
+           name="daily_cap_minutes"
+           min="0"
+           
+           step="1"
+           placeholder="inherit (30)"
+           value="">
+  
+<small class="muted config-field__hint">Most minutes of watering per 24 h. Blank inherits the global cap.</small>
+</div>
+      
+        
+
+
+
+
+
+
+<div class="config-field" data-source="cluster" id="config-field-max_events_per_day">
+  <label for="cfg-max_events_per_day" class="config-field__label">
+    <span class="config-field__name">Max events per day</span>
+    
+      <span class="badge-ok config-field__source" title="Overridden at the cluster level">override</span>
+    
+  </label>
+
+  
+    <input type="number"
+           id="cfg-max_events_per_day"
+           name="max_events_per_day"
+           min="0"
+           
+           step="1"
+           placeholder="inherit (4)"
+           value="4">
+  
+<small class="muted config-field__hint">Most starts per 24 h. Blank inherits the global cap.</small>
+</div>
+      
+        
+
+
+
+
+
+
 <div class="config-field" data-source="global" id="config-field-quiet_start_hour">
   <label for="cfg-quiet_start_hour" class="config-field__label">
     <span class="config-field__name">Quiet start (hour 0–23)</span>

@@ -5,6 +5,7 @@ One module per screen area; every builder is re-exported here so screens call ``
 
 from __future__ import annotations
 
+from greenhouse_cli.tui.render.archive import archived_rows
 from greenhouse_cli.tui.render.cluster_panels import (
     decision_panel,
     efficacy_rows,
@@ -37,6 +38,7 @@ from greenhouse_cli.tui.render.system import (
 
 __all__ = [
     "account_line",
+    "archived_rows",
     "config_rows",
     "decision_panel",
     "decision_rows",
