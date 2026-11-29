@@ -5,15 +5,21 @@ to simulate server responses without a running server.
 """
 
 import json
+import os
+import stat
 from collections.abc import Callable
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any, TypedDict
 
 import httpx
 import pytest
 from typer.testing import CliRunner
 
+from greenhouse_cli import client as client_mod
 from greenhouse_cli.main import app
+
+PRIVATE_FILE_MODE, PRIVATE_DIR_MODE = 0o600, 0o700
 
 EXIT_NEEDS_ATTENTION = 2  # ``check --all`` with alerts, ``monitor`` with plants needing water
 STUB_PLANT_ID, STUB_TARGET_CLUSTER_ID = 7, 3
@@ -153,6 +159,33 @@ class TestClientLifecycle:
         assert result.exit_code == exit_code
         assert len(clients) == 1
         assert clients[0].is_closed
+
+
+class TestTokenFile:
+    """``store_token`` never leaves the session token readable by other users."""
+
+    @pytest.mark.parametrize("pre_existing", [False, True])
+    def test_token_is_private_from_creation(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, pre_existing: bool
+    ) -> None:
+        """The file is created (or rewritten) 0600 without a later chmod; a new config dir is 0700."""
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        token_path = tmp_path / "greenhouse" / "token"
+        if pre_existing:
+            token_path.parent.mkdir()
+            token_path.write_text("old", encoding="utf-8")
+            token_path.chmod(0o644)
+        # A post-write chmod would leave a window where the token is world-readable.
+        monkeypatch.setattr(Path, "chmod", lambda *_a, **_k: None)
+        old_umask = os.umask(0o022)
+        try:
+            assert client_mod.store_token("jwt-here") == token_path
+        finally:
+            os.umask(old_umask)
+        assert token_path.read_text(encoding="utf-8") == "jwt-here"
+        assert stat.S_IMODE(token_path.stat().st_mode) == PRIVATE_FILE_MODE
+        if not pre_existing:
+            assert stat.S_IMODE(token_path.parent.stat().st_mode) == PRIVATE_DIR_MODE
 
 
 class TestServerFlag:
