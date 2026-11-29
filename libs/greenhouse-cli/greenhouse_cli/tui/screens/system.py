@@ -74,7 +74,7 @@ class SystemScreen(DataScreen):
 
         table = self.query_one("#jobs-table", DataTable)
         # One row per job id: an unstarted APScheduler can report a pending job twice.
-        unique_jobs = {job["id"]: job for job in jobs or []}.values()
+        unique_jobs = {job["id"]: job for job in (jobs or {}).get("jobs", [])}.values()
         self.core_jobs = {job["id"] for job in unique_jobs if job.get("core")}
         refill(table, render.job_rows(unique_jobs))
 

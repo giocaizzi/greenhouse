@@ -407,9 +407,9 @@ CLI_CASES: list[Case] = [
         "plant",
         "list",
         routes={
-            ("GET", f"{P}/clusters"): (200, CLUSTERS_TWO),
-            ("GET", f"{P}/clusters/1/plants"): (200, [{"id": 10, "species": "Monstera"}]),
-            ("GET", f"{P}/clusters/2/plants"): (200, []),
+            ("GET", f"{P}/clusters"): (200, {"clusters": CLUSTERS_TWO}),
+            ("GET", f"{P}/clusters/1/plants"): (200, {"cluster_id": 1, "plants": [{"id": 10, "species": "Monstera"}]}),
+            ("GET", f"{P}/clusters/2/plants"): (200, {"cluster_id": 2, "plants": []}),
         },
     ),
     C(
@@ -563,9 +563,9 @@ CLI_CASES: list[Case] = [
         "sensor",
         "list",
         routes={
-            ("GET", f"{P}/clusters"): (200, CLUSTERS_TWO),
-            ("GET", f"{P}/clusters/1/sensors"): (200, []),
-            ("GET", f"{P}/clusters/2/sensors"): (200, [{"id": 20, "name": "Soil"}]),
+            ("GET", f"{P}/clusters"): (200, {"clusters": CLUSTERS_TWO}),
+            ("GET", f"{P}/clusters/1/sensors"): (200, {"cluster_id": 1, "sensors": []}),
+            ("GET", f"{P}/clusters/2/sensors"): (200, {"cluster_id": 2, "sensors": [{"id": 20, "name": "Soil"}]}),
         },
     ),
     C(

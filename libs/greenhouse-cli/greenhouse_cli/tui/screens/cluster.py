@@ -659,7 +659,8 @@ class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 18 action_*/on_* handl
     async def _move_plant(self, plant: dict[str, Any]) -> None:
         """Ask for a target among the other clusters, then move the plant there."""
         clusters = await self.gh.api(lambda c: c.list_clusters())
-        options = [(f"{c['name']} (#{c['id']})", c["id"]) for c in clusters or [] if c["id"] != self.cluster_id]
+        others = [c for c in (clusters or {}).get("clusters", []) if c["id"] != self.cluster_id]
+        options = [(f"{c['name']} (#{c['id']})", c["id"]) for c in others]
         if not options:
             self.notify("No other cluster to move to.", severity="warning")
             return

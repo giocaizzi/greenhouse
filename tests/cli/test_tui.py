@@ -730,7 +730,7 @@ async def _add_ficus(pilot: Pilot[None], tui: GreenhouseApp, http: TestClient) -
     await pilot.press("n")
     await pilot.pause(0)
     await _submit_form(pilot, tui, species="Ficus lyrata", category="tropical", water_needs="medium")
-    plants = http.get("/api/v1/clusters/1/plants").json()
+    plants = http.get("/api/v1/clusters/1/plants").json()["plants"]
     ficus: dict[str, object] = next(p for p in plants if p["species"] == "Ficus lyrata")
     assert ficus["category"] == "tropical"
     return ficus
@@ -854,7 +854,7 @@ class TestClusterCrud:
                 await pilot.press("n")
                 await pilot.pause(0)
                 await _submit_form(pilot, tui, name="Kitchen", location="sill", environment="indoor")
-                assert "Kitchen" in [c["name"] for c in http.get("/api/v1/clusters").json()]
+                assert "Kitchen" in [c["name"] for c in http.get("/api/v1/clusters").json()["clusters"]]
                 assert len(tui.screen.query(ClusterCard)) == SEEDED_CLUSTERS + 1
 
         _run(scenario())
@@ -913,7 +913,7 @@ class TestClusterCrud:
             await _submit_form(
                 pilot, tui, tuya_device_id="fake_tuya_device_aabbccdd", name="Spare probe", type="tuya.tr301z"
             )
-            sensors = http.get("/api/v1/clusters/1/sensors").json()
+            sensors = http.get("/api/v1/clusters/1/sensors").json()["sensors"]
             spare = next(s for s in sensors if s["name"] == "Spare probe")
             table = screen.query_one("#sensors-table", DataTable)
             table.move_cursor(row=table.get_row_index(str(spare["id"])))
@@ -1285,9 +1285,8 @@ class TestSearchAndSystem:
             seen.append((request.method, request.url.path))
             if request.method == "DELETE":
                 return httpx.Response(200, json={"success": True})
-            if request.url.path == "/api/v1/scheduler/jobs":
-                return httpx.Response(200, json=jobs)
-            return httpx.Response(200, json={})
+            bodies = {"/api/v1/scheduler/jobs": {"jobs": jobs}, "/api/v1/clusters": {"clusters": []}}
+            return httpx.Response(200, json=bodies.get(request.url.path, {}))
 
         def factory(_token: str | None) -> IrrigationClient:
             return IrrigationClient(base_url="http://mock", token="", transport=httpx.MockTransport(handler))
@@ -1676,7 +1675,7 @@ class TestResilience:
         """With no clusters the dashboard invites the user to create one."""
 
         def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=[] if request.url.path == "/api/v1/clusters" else {})
+            return httpx.Response(200, json={"clusters": []} if request.url.path == "/api/v1/clusters" else {})
 
         async def scenario() -> None:
             tui = _mock_app(handler)
@@ -1693,7 +1692,7 @@ class TestResilience:
         def handler(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/api/v1/clusters":
                 hits.append(1)
-                return httpx.Response(200, json=[])
+                return httpx.Response(200, json={"clusters": []})
             return httpx.Response(200, json={})
 
         async def scenario() -> None:
@@ -1710,7 +1709,7 @@ class TestResilience:
         def handler(request: httpx.Request) -> httpx.Response:
             path = request.url.path
             if path == "/api/v1/clusters":
-                return httpx.Response(200, json=[{"id": 1, "name": "One"}, {"id": 2, "name": "Two"}])
+                return httpx.Response(200, json={"clusters": [{"id": 1, "name": "One"}, {"id": 2, "name": "Two"}]})
             if path.endswith("/status"):
                 time.sleep(0.02)
                 cid = int(path.split("/")[-2])
@@ -1741,7 +1740,7 @@ class TestResilience:
         def handler(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/api/v1/auth/login":
                 return httpx.Response(200, json={"access_token": "", "username": "admin"})
-            return httpx.Response(200, json=[] if request.url.path == "/api/v1/clusters" else {})
+            return httpx.Response(200, json={"clusters": []} if request.url.path == "/api/v1/clusters" else {})
 
         def factory(_token: str | None) -> IrrigationClient:
             client = IrrigationClient(base_url="http://mock", token="", transport=httpx.MockTransport(handler))
@@ -1767,7 +1766,7 @@ class TestResilience:
         def handler(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/api/v1/clusters":
                 hits.append(1)
-                return httpx.Response(200, json=[])
+                return httpx.Response(200, json={"clusters": []})
             return httpx.Response(200, json={})
 
         async def scenario() -> None:

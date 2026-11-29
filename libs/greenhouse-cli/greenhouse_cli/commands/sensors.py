@@ -47,10 +47,10 @@ def sensor_list(
         output(call(ctx, lambda c: c.list_sensors(cluster, include_archived=archived)))
     else:
         clusters = call(ctx, lambda c: c.list_clusters())
-        for cl in clusters:
+        for cl in clusters["clusters"]:
             sensors = call(ctx, methodcaller("list_sensors", cl["id"], include_archived=archived))
-            if sensors:
-                output({"cluster": cl["name"], "sensors": sensors})
+            if sensors["sensors"]:
+                output({"cluster": cl["name"], "sensors": sensors["sensors"]})
 
 
 @sensor_app.command("update")
