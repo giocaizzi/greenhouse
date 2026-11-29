@@ -72,9 +72,16 @@ def store_token(token: str) -> Path:
         Path to the file that was written.
     """
     path = _default_token_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(token, encoding="utf-8")
-    path.chmod(0o600)
+    # Private from the first byte: a write-then-chmod leaves the token world-readable for a moment.
+    # An existing config dir keeps its mode; a pre-existing token file is narrowed by ``fchmod``.
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        if hasattr(os, "fchmod"):  # absent on Windows before Python 3.13
+            os.fchmod(f.fileno(), 0o600)
+        else:
+            path.chmod(0o600)
+        f.write(token)
     return path
 
 
