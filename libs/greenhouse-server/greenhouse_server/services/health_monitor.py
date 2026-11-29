@@ -53,6 +53,8 @@ from greenhouse_server.services.health_alarms import (
     infer_cluster_id,
     infer_label,
     is_low_battery_state,
+    open_health_alarms,
+    resolve_health_alert,
     unresolved_alarms_by_entity,
 )
 from greenhouse_server.services.notify import irrigator_label, sensor_label
@@ -72,12 +74,14 @@ class _Cached:
     """Per-entity cached state used for transition diffing + actuation gating.
 
     ``unraised`` holds derived alarms whose alert write failed: they still gate actuation (a
-    dry pump stays blocked) and their alert is retried on the next observation.
+    dry pump stays blocked) and their alert is retried on the next observation. ``unresolved``
+    holds cleared alarms whose resolve failed or rolled back: retried the same way.
     """
 
     state: DeviceHealthState
     derived_alarms: frozenset[HealthAlarm]
     unraised: frozenset[HealthAlarm] = frozenset()
+    unresolved: frozenset[HealthAlarm] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,14 +203,17 @@ class DeviceHealthMonitor:
                 self._recover_lost_alerts(ENTITY_SENSOR, sensor_id)
 
     def _recover_lost_alerts(self, entity_type: EntityType, entity_id: int) -> None:
-        """After a failed device poll: roll back, then requeue cached alarms whose alert did not land."""
+        """After a failed device poll: roll back, then requeue the raises and resolves that did not land."""
         try:
             self._repo.rollback()
+            open_alarms = open_health_alarms(self._repo, entity_type, entity_id)
             with self._lock:
                 cached = self._cache.get((entity_type, entity_id))
-            for alarm in cached.derived_alarms if cached else ():
-                if self._repo.get_open_alert_by_key(health_dedup_key(entity_type, entity_id, alarm)) is None:
-                    self.mark_unraised(entity_type, entity_id, alarm)
+                if cached is not None:
+                    derived = cached.derived_alarms
+                    self._cache[(entity_type, entity_id)] = replace(
+                        cached, unraised=cached.unraised | (derived - open_alarms), unresolved=open_alarms - derived
+                    )
         except Exception:
             logger.warning("Could not recover the health alerts of %s %d", entity_type, entity_id, exc_info=True)
 
@@ -232,21 +239,21 @@ class DeviceHealthMonitor:
         derived = derive_alarms(state, self._thresholds, stale_after_seconds=offline_after, now=self._clock())
         key = (entity_type, entity_id)
         with self._lock:
-            previous = self._cache.get(key)
-            prev_alarms = previous.derived_alarms if previous else frozenset()
+            previous = self._cache.get(key) or _Cached(state=state, derived_alarms=frozenset())
             # New transitions, plus alarms whose earlier alert write failed (retried until it lands).
-            to_raise = (derived - prev_alarms) | (derived & (previous.unraised if previous else frozenset()))
+            to_raise = (derived - previous.derived_alarms) | (derived & previous.unraised)
+            # Cleared alarms, plus alarms whose earlier resolve was lost (retried until it lands).
+            to_resolve = (previous.derived_alarms | previous.unresolved) - derived
             # Cache first: whatever the DB does below, the gate already sees the new state, and
             # every pending alert stays owed until its write succeeds (S5).
-            self._cache[key] = _Cached(state=state, derived_alarms=derived, unraised=to_raise)
+            self._cache[key] = _Cached(state, derived, unraised=to_raise, unresolved=to_resolve)
 
             cluster_id = cluster_id or infer_cluster_id(self._repo, entity_type, entity_id)
             label = label or infer_label(self._repo, entity_type, entity_id) or f"{entity_type}#{entity_id}"
             subject = _AlertSubject(entity_type, entity_id, label, cluster_id)
             raised = frozenset(alarm for alarm in to_raise if self._raise_health_alert(subject, alarm, state))
-            for alarm in prev_alarms - derived:
-                self._resolve_health_alert(entity_type=entity_type, entity_id=entity_id, alarm=alarm)
-            self._cache[key] = _Cached(state=state, derived_alarms=derived, unraised=to_raise - raised)
+            resolved = frozenset(a for a in to_resolve if resolve_health_alert(self._repo, entity_type, entity_id, a))
+            self._cache[key] = _Cached(state, derived, unraised=to_raise - raised, unresolved=to_resolve - resolved)
         return derived
 
     def mark_unraised(self, entity_type: EntityType, entity_id: int, alarm: HealthAlarm) -> None:
@@ -321,7 +328,7 @@ class DeviceHealthMonitor:
         more, so without this it would stay open forever.
         """
         for sensor in self._repo.list_all_sensors():
-            self._resolve_health_alert(entity_type=ENTITY_SENSOR, entity_id=sensor.id, alarm=HealthAlarm.SENSOR_FAULT)
+            resolve_health_alert(self._repo, ENTITY_SENSOR, sensor.id, HealthAlarm.SENSOR_FAULT)
             readings = self._repo.get_recent_readings(sensor.id, hours=SENSOR_HEALTH_BACKFILL_HOURS)
             if not readings:
                 continue
@@ -383,15 +390,6 @@ class DeviceHealthMonitor:
                 "Failed to notify health alert %s for %s %d", alarm.value, entity_type, entity_id, exc_info=True
             )
         return True
-
-    def _resolve_health_alert(self, *, entity_type: EntityType, entity_id: int, alarm: HealthAlarm) -> None:
-        """Resolve the alarm's open alert, if any; a failure (lookup included) is logged, never raised."""
-        try:
-            existing = self._repo.get_open_alert_by_key(health_dedup_key(entity_type, entity_id, alarm))
-            if existing is not None:
-                self._repo.resolve_alert(existing.id)
-        except Exception:
-            logger.exception("Failed to resolve health alert %s for %s %d", alarm.value, entity_type, entity_id)
 
 
 __all__ = [
