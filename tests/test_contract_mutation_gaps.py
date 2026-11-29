@@ -36,7 +36,7 @@ from greenhouse_core.learning.models import Alert, PlantProfile
 from greenhouse_core.learning.profiling import compute_sensor_response, get_plant_profile
 from greenhouse_core.logic.cleaning import clean_readings
 from greenhouse_core.logic.timing import is_within_quiet_hours, local_now
-from greenhouse_core.models import ActivitySource, EventAction, TriggeredBy
+from greenhouse_core.models import ActivitySource, EntityType, EventAction, TriggeredBy
 from greenhouse_core.utils import effective_light_threshold
 
 if TYPE_CHECKING:
@@ -402,10 +402,10 @@ def test_reopening_an_alert_takes_the_entity_it_is_raised_for(repo: IrrigationRe
     """A resolved alert raised again for another entity reopens on that entity, not the old one."""
     cluster = repo.add_cluster("Entity")
     key = ("gap:entity", ActivitySource.MAINTENANCE, "gap_code", "T", "m")
-    alert = repo.upsert_alert(*key, cluster_id=cluster, entity_type="cluster", entity_id=cluster)
+    alert = repo.upsert_alert(*key, cluster_id=cluster, entity_type=EntityType.CLUSTER, entity_id=cluster)
     repo.resolve_alert(alert.id)
 
-    row = repo.upsert_alert(*key, cluster_id=cluster, entity_type="sensor", entity_id=7)
+    row = repo.upsert_alert(*key, cluster_id=cluster, entity_type=EntityType.SENSOR, entity_id=7)
     assert (row.id, row.status, row.entity_type, row.entity_id) == (alert.id, "open", "sensor", 7)
 
 
