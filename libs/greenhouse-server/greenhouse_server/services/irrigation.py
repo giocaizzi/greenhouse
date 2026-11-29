@@ -59,6 +59,19 @@ logger = logging.getLogger(__name__)
 CHECK_FAILED_ALERT_CODE = "check_failed"
 
 
+def start_device(adapter: "AbstractIrrigatorAdapter", irrigator: "Irrigator", minutes: int | None) -> tuple[bool, str]:
+    """``adapter.start``, where a raised error (a transport failure the adapters let propagate) is a failed start.
+
+    Both front doors then handle it like a refused start: the pipeline records ``attempted`` and
+    raises ``actuation_failed`` (invariant 12), a manual start answers 502.
+    """
+    try:
+        return adapter.start(irrigator, minutes)
+    except Exception as exc:  # a transport error: the failed start's message, logged with its traceback
+        logger.warning("adapter.start raised for irrigator %d", irrigator.id, exc_info=True)
+        return False, f"adapter.start raised: {exc}"
+
+
 def stop_unrecorded_start(
     repo: IrrigationRepository, adapter: "AbstractIrrigatorAdapter", irrigator: "Irrigator", irrigator_id: int
 ) -> None:
@@ -335,7 +348,7 @@ class IrrigationService:
         """Start the pump, durably record the run, then apply the started / failed follow-ups to ``result``."""
         duration = act.decision.duration_minutes
         irrigator_id = act.irrigator.id  # read before any write can fail
-        success, output = act.adapter.start(act.irrigator, duration)
+        success, output = start_device(act.adapter, act.irrigator, duration)
         # One timestamp for the event row, the leak check and the watcher, so
         # the restart re-arm (which reads the row) can match the leak check.
         started_at = int(_time.time())

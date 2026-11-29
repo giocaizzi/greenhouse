@@ -27,7 +27,7 @@ from greenhouse_core.models import (
 )
 from greenhouse_core.repository import IrrigationRepository
 from greenhouse_server.services.caps import daily_cap_violation
-from greenhouse_server.services.irrigation import stop_unrecorded_start
+from greenhouse_server.services.irrigation import start_device, stop_unrecorded_start
 from greenhouse_server.services.irrigation_jobs import (
     _schedule_leak_check,
     leak_check_after_seconds,
@@ -216,7 +216,7 @@ def manual_start(
     _refuse_if_dry_run(repo, irrigator, run.minutes, via=run.via)
 
     irrigator_id = irrigator.id  # read before any write can fail
-    success, output = adapter.start(irrigator, run.minutes)
+    success, output = start_device(adapter, irrigator, run.minutes)
     if not success:
         raise ManualActionError(502, output)
 

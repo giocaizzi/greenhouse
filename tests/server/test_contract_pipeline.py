@@ -1237,6 +1237,46 @@ def test_reraised_alert_is_renotified(pipeline: Pipeline) -> None:
     assert [n["kind"] for n in pipeline.notifier.sent] == ["alert", "alert"]
 
 
+def _start_raises(_irrigator: object, _minutes: int | None = None) -> tuple[bool, str]:
+    """``adapter.start`` hitting a transport error (the adapters let it propagate)."""
+    msg = "cloud switch unreachable"
+    raise ConnectionError(msg)
+
+
+def test_pipeline_start_that_raises_is_an_attempted_run(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An ``adapter.start`` that raises is a failed start, like one that returns False (invariant 12).
+
+    It used to escape the pipeline: no ``attempted`` event, no ``actuation_failed`` alert, and the
+    API answered 500 with the decision row rolled back.
+    """
+    pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "start", _start_raises)
+    pipeline.mark()
+    entry = _irrigate(pipeline)
+    assert entry["status"] == HTTPStatus.OK
+    assert (entry["response"]["action"], entry["response"]["reason"]) == (
+        "error",
+        "irrigator failed: adapter.start raised: cloud switch unreachable",
+    )
+    rows = pipeline.db_rows()
+    assert [(e["action"], e["triggered_by"]) for e in rows["irrigation_events"]] == [("attempted", "auto")]
+    assert [(a["code"], a["status"]) for a in rows["alerts"]] == [("actuation_failed", "open")]
+    assert [d["action"] for d in rows["decision_logs"]] == ["irrigate"]
+
+
+def test_manual_start_that_raises_answers_502(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A manual start whose ``adapter.start`` raises is a device failure (502), not a server error (500)."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "start", _start_raises)
+    pipeline.mark()
+    entry = pipeline.call("POST", f"/api/v1/irrigators/{ids['irrigator_id']}/start", {"minutes": 3})
+    assert (entry["status"], entry["response"]) == (
+        HTTPStatus.BAD_GATEWAY,
+        {"detail": "adapter.start raised: cloud switch unreachable"},
+    )
+    assert pipeline.db_rows()["irrigation_events"] == []
+
+
 def test_vacation_create_rejects_reversed_window(pipeline: Pipeline) -> None:
     """D5 (was B-8): ``POST /vacation`` validates ``starts_at < ends_at`` like ``PUT`` and the web forms.
 
