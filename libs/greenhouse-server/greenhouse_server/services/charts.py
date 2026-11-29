@@ -17,6 +17,7 @@ from greenhouse_core.constants import (
     SECONDS_PER_MINUTE,
 )
 from greenhouse_core.logic.plant_needs import parse_moisture_target
+from greenhouse_core.models import EVENT_ACTION_START
 from greenhouse_core.schemas import (
     ChartEventResponse,
     HeatmapCell,
@@ -274,8 +275,9 @@ def build_heatmap_payload(
 ) -> HeatmapResponse:
     """Build the 7x24 irrigation heatmap payload for a cluster.
 
-    Counts irrigation events per (weekday, hour) cell over the given look-back
-    window. Raises ClusterNotFoundError if the cluster does not exist.
+    Counts irrigations (``start`` events: a stop, a failed start or a dry-run abort waters nothing)
+    per (weekday, hour) cell over the given look-back window. Raises ClusterNotFoundError if the
+    cluster does not exist.
     """
     cluster = repo.get_cluster(cluster_id)
     if cluster is None:
@@ -288,7 +290,7 @@ def build_heatmap_payload(
     minutes_map: dict[tuple[int, int], int] = defaultdict(int)
 
     if irrigator is not None:
-        events = repo.list_events_since(irrigator.id, cutoff)
+        events = [ev for ev in repo.list_events_since(irrigator.id, cutoff) if ev.action == EVENT_ACTION_START]
         for ev in events:
             dt = datetime.fromtimestamp(ev.timestamp, tz=UTC)
             key = (dt.weekday(), dt.hour)
