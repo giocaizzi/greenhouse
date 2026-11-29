@@ -1,18 +1,17 @@
 """Manual irrigator start/stop/log: the one code path behind the API and the web UI.
 
-Both front doors (``POST /api/v1/irrigators/{id}/start|stop|log-manual`` and
-the web ``/irrigators/{id}/start|stop|log-manual`` actions) call these
-functions, so a manual action always gets the same rails no matter where it
-came from: the device-health gate (``force`` overrides it, on the record), per-day caps,
-the global dry-run refusal, the post-watering leak
-check, the dry-run pump watcher, the event row, and the notification. Stops are never refused. A manual log
-(no hardware) is recorded as a ``start`` row so cooldown, caps and learning
-count it like any other run.
+Both front doors (``POST /api/v1/irrigators/{id}/start|stop|log-manual`` and the web
+``/irrigators/{id}/start|stop|log-manual`` actions) call these functions, so a manual action always
+gets the same rails no matter where it came from: the device-health gate (``force`` overrides it, on
+the record), per-day caps, the global dry-run refusal, the post-watering leak check, the dry-run pump
+watcher, the event row, and the notification. Stops are never refused. A manual log (no hardware) is
+recorded as a ``start`` row so cooldown, caps and learning count it like any other run.
 
 Errors are raised as :class:`ManualActionError` carrying the HTTP status the
 JSON API returns; each route maps it to its own response shape.
 """
 
+import logging
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -43,6 +42,7 @@ if TYPE_CHECKING:
     from greenhouse_core.devices import AbstractIrrigatorAdapter
     from greenhouse_server.services.health_monitor import DeviceHealthMonitor
 
+logger = logging.getLogger(__name__)
 
 DRY_RUN_REFUSED_DETAIL = "global dry run is on: irrigator not started"
 HEALTH_GATE_OVERRIDDEN_ACTIVITY_CODE = "health_gate_overridden"
@@ -210,14 +210,16 @@ def _health_gate(health_monitor: "DeviceHealthMonitor | None", irrigator: Irriga
 def _record_health_override(
     repo: IrrigationRepository, irrigator: Irrigator, run: ManualStart, alarms: list[str]
 ) -> None:
-    """Leave the warning row a forced start owes (the caller commits it with the ``start`` event)."""
+    """Leave the warning row and log a forced start owes (the caller commits the row with the ``start`` event)."""
+    despite = ", ".join(alarms)
+    message = f"device health gate overridden: manual start on '{irrigator.name}' via {run.via} despite {despite}"
+    logger.warning("%s", message)
     repo.add_activity_event(
         source=SOURCE_IRRIGATION,
         entity_type=ENTITY_IRRIGATOR,
         entity_id=irrigator.id,
         code=HEALTH_GATE_OVERRIDDEN_ACTIVITY_CODE,
-        message=f"device health gate overridden: manual start on '{irrigator.name}' via {run.via} "
-        f"despite {', '.join(alarms)}",
+        message=message,
         severity="warning",
         payload={"irrigator_id": irrigator.id, "blocking_alarms": alarms, "minutes": run.minutes, "via": run.via},
     )
@@ -238,10 +240,9 @@ def manual_start(  # noqa: PLR0913 — the run plus the five collaborators it is
     → caps check → adapter → global dry-run refusal → device start → ``start`` event and the
     leak-check marker (committed) → leak check (due after the run plus settle time; skipped
     without a duration) → dry-run watcher (only with a duration — it needs a deadline) →
-    notification. The gates run in the automatic pipeline's order. A
-    failed device start records nothing, matching the JSON API. Commits because
-    the ``start`` event must be durable before the side effects that follow it
-    (the watcher job, which runs in its own session, and the notification).
+    notification. The gates run in the automatic pipeline's order. A failed device start records
+    nothing, matching the JSON API. Commits because the ``start`` event must be durable before the
+    side effects that follow it (the watcher job, which runs in its own session, and the notification).
 
     Args:
         repo: Active repository session (committed here on success).

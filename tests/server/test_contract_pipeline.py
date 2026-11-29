@@ -1348,12 +1348,19 @@ def test_manual_start_refuses_an_unhealthy_irrigator(pipeline: Pipeline) -> None
     assert pipeline.db_rows()["irrigation_events"] == []
 
 
-def test_manual_start_force_bypasses_only_the_health_gate(pipeline: Pipeline) -> None:
-    """``force=true`` starts an unhealthy irrigator and leaves a warning activity row naming the alarm."""
+def test_manual_start_force_bypasses_only_the_health_gate(pipeline: Pipeline, caplog: pytest.LogCaptureFixture) -> None:
+    """``force=true`` starts an unhealthy irrigator, leaving a warning activity row and log naming the alarm."""
     ids = pipeline.seed_cluster(soil=35.0)
     _install_health_block(pipeline, ids)
     pipeline.mark()
-    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3, "force": True})
+    with caplog.at_level(logging.WARNING, logger="greenhouse_server.services.manual_control"):
+        resp = pipeline.client.post(
+            f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3, "force": True}
+        )
+    (logged,) = [r for r in caplog.records if r.name == "greenhouse_server.services.manual_control"]
+    assert logged.levelname == "WARNING"
+    assert "device health gate overridden" in logged.getMessage()
+    assert "no_water" in logged.getMessage()
     assert resp.status_code == HTTPStatus.OK
     rows = pipeline.db_rows()
     assert [(e["action"], e["triggered_by"]) for e in rows["irrigation_events"]] == [("start", "manual")]
