@@ -4,6 +4,14 @@ All notable changes to this project are tracked here. Managed automatically by
 [release-please](https://github.com/googleapis/release-please) from
 [Conventional Commits](https://www.conventionalcommits.org/) — do not hand-edit.
 
+## [8.1.0](https://github.com/giocaizzi/greenhouse/compare/v8.0.0...v8.1.0) (2026-11-29)
+
+
+### Added
+
+* **tui:** move, restore and purge sensors and plants ([#250](https://github.com/giocaizzi/greenhouse/issues/250)) ([f071e61](https://github.com/giocaizzi/greenhouse/commit/f071e61372f62a3e1733620586180d635deeb5d2)), closes [#187](https://github.com/giocaizzi/greenhouse/issues/187)
+* **web:** add daily-cap and max-events fields to the cluster config form ([#248](https://github.com/giocaizzi/greenhouse/issues/248)) ([603fd55](https://github.com/giocaizzi/greenhouse/commit/603fd556a14cb70177c76e7288c9515b1c47e1c6)), closes [#211](https://github.com/giocaizzi/greenhouse/issues/211)
+
 ## [8.0.0](https://github.com/giocaizzi/greenhouse/compare/v7.0.0...v8.0.0) (2026-11-29)
 
 
