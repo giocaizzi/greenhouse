@@ -528,9 +528,9 @@
  {
   "dialog": "ConfirmScreen",
   "dialog_detail": {
-   "confirm_label": "Delete",
+   "confirm_label": "Archive",
    "danger": true,
-   "message": "Delete plant [b]Nephrolepis exaltata[/b]?"
+   "message": "Archive plant [b]Nephrolepis exaltata[/b]? Restore it from Archived (A)."
   },
   "key": "delete",
   "screen": "cluster",
@@ -538,7 +538,7 @@
   "toasts": [
    [
     "information",
-    "Plant deleted"
+    "Plant archived"
    ]
   ],
   "writes": [
@@ -639,9 +639,9 @@
  {
   "dialog": "ConfirmScreen",
   "dialog_detail": {
-   "confirm_label": "Delete",
+   "confirm_label": "Archive",
    "danger": true,
-   "message": "Delete sensor [b]Nephrolepis probe[/b]? Its readings are kept."
+   "message": "Archive sensor [b]Nephrolepis probe[/b]? Its readings are kept. Restore it from Archived (A)."
   },
   "key": "delete",
   "screen": "cluster",
@@ -649,7 +649,7 @@
   "toasts": [
    [
     "information",
-    "Sensor deleted"
+    "Sensor archived"
    ]
   ],
   "writes": [

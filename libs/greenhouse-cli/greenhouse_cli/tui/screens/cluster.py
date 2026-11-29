@@ -594,27 +594,27 @@ class ClusterScreen(DataScreen):  # noqa: PLR0904 — its 18 action_*/on_* handl
         handler()
 
     def _delete_plant(self) -> None:
-        """Delete the plant under the cursor after confirmation."""
+        """Archive the plant under the cursor after confirmation."""
         cid = self.cluster_id
         plant = self._selected("#plants-table", self.status.get("plants", []))
         if plant:
             self.confirm_then(
-                f"Delete plant [b]{plant['species']}[/b]?",
+                f"Archive plant [b]{plant['species']}[/b]? Restore it from Archived (A).",
                 lambda c: c.delete_plant(cid, plant["id"]),
-                "Plant deleted",
-                "Delete",
+                "Plant archived",
+                "Archive",
             )
 
     def _delete_sensor(self) -> None:
-        """Delete the sensor under the cursor after confirmation (its readings stay)."""
+        """Archive the sensor under the cursor after confirmation (its readings stay)."""
         cid = self.cluster_id
         sensor = self._selected("#sensors-table", self.detail.get("sensors", []))
         if sensor:
             self.confirm_then(
-                f"Delete sensor [b]{sensor['name']}[/b]? Its readings are kept.",
+                f"Archive sensor [b]{sensor['name']}[/b]? Its readings are kept. Restore it from Archived (A).",
                 lambda c: c.delete_sensor(cid, sensor["id"]),
-                "Sensor deleted",
-                "Delete",
+                "Sensor archived",
+                "Archive",
             )
 
     def _delete_window(self) -> None:
