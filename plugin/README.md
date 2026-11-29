@@ -45,7 +45,7 @@ After install, the agent can:
 - Inspect plant health, forecasts, learning insights, efficacy scores.
 - Tune per-cluster config, manage vacation windows, edit user preferences.
 
-The full surface is the server's `/api/v1` — every endpoint becomes an MCP tool via `fastapi-mcp`.
+The full surface is the server's `/api/v1` — every endpoint becomes an MCP tool via FastMCP.
 
 ## Troubleshooting
 
