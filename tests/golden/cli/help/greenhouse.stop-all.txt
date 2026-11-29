@@ -4,6 +4,6 @@
  Emergency kill switch: stop every irrigator in the system.
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --yes   -y        Skip confirmation prompt                                                       │
-│ --help            Show this message and exit.                                                    │
+│ --yes   -y      <bool>  Skip confirmation prompt                                                 │
+│ --help          <bool>  Show this message and exit.                                              │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

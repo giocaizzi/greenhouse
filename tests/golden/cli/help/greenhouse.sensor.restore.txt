@@ -7,6 +7,6 @@
 │ *    id      <int>  Sensor ID [required]                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --cluster        <int>  Cluster the sensor belongs to [required]                              │
-│    --help                  Show this message and exit.                                           │
+│ *  --cluster        <int>   Cluster the sensor belongs to [required]                             │
+│    --help           <bool>  Show this message and exit.                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

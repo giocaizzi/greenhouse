@@ -4,7 +4,7 @@
  List plants.
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --cluster         <int>  Filter by cluster ID                                                    │
-│ --archived               Also list archived (soft-deleted) rows                                  │
-│ --help                   Show this message and exit.                                             │
+│ --cluster         <int>   Filter by cluster ID                                                   │
+│ --archived        <bool>  Also list archived (soft-deleted) rows                                 │
+│ --help            <bool>  Show this message and exit.                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

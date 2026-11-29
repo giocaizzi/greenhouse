@@ -7,8 +7,8 @@
 │ *    cluster_id      <int>  Cluster ID [required]                                                │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --name               <str>  New cluster name                                                     │
-│ --location           <str>  New location description                                             │
-│ --environment        <str>  indoor or outdoor                                                    │
-│ --help                      Show this message and exit.                                          │
+│ --name               <str>   New cluster name                                                    │
+│ --location           <str>   New location description                                            │
+│ --environment        <str>   indoor or outdoor                                                   │
+│ --help               <bool>  Show this message and exit.                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

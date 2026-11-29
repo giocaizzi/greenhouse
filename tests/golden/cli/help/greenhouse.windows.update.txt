@@ -12,5 +12,5 @@
 │    --end-hour            <int range> [0<=x<=23]                                                  │
 │    --weekday-mask        <int range> [1<=x<=127]                                                 │
 │    --label               <str>                                                                   │
-│    --help                                         Show this message and exit.                    │
+│    --help                <bool>                   Show this message and exit.                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

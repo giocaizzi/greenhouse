@@ -7,7 +7,7 @@
 │ *    cluster      <int>  Cluster ID [required]                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --hours        <int>  Hours of history [default: 24]                                             │
-│ --limit        <int>  Max entries per section [default: 50]                                      │
-│ --help                Show this message and exit.                                                │
+│ --hours        <int>   Hours of history [default: 24]                                            │
+│ --limit        <int>   Max entries per section [default: 50]                                     │
+│ --help         <bool>  Show this message and exit.                                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

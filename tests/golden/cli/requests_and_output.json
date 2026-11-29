@@ -6058,7 +6058,7 @@
    "files": {},
    "input": null,
    "requests": [],
-   "stderr": "Usage: greenhouse tui [OPTIONS]\nTry 'greenhouse tui --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ Invalid value for '--refresh': -1.0 is not in the range x>=0.                                    │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
+   "stderr": "Usage: greenhouse tui [OPTIONS]\nTry 'greenhouse tui --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ Invalid value for '--refresh': Input should be greater than or equal to 0                        │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
    "stdout": "",
    "token_file_after": null,
    "token_file_before": null
@@ -6078,7 +6078,7 @@
    "files": {},
    "input": null,
    "requests": [],
-   "stderr": "Usage: greenhouse alerts list [OPTIONS]\nTry 'greenhouse alerts list --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ Invalid value for '--limit': 0 is not in the range 1<=x<=500.                                    │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
+   "stderr": "Usage: greenhouse alerts list [OPTIONS]\nTry 'greenhouse alerts list --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ Invalid value for '--limit': Input should be greater than or equal to 1                          │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
    "stdout": "",
    "token_file_after": null,
    "token_file_before": null
@@ -6096,7 +6096,7 @@
    "files": {},
    "input": null,
    "requests": [],
-   "stderr": "Usage: greenhouse status [OPTIONS] {cluster}\nTry 'greenhouse status --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ Invalid value for 'cluster': 'abc' is not a valid int.                                           │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
+   "stderr": "Usage: greenhouse status [OPTIONS] {cluster}\nTry 'greenhouse status --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ Invalid value for 'cluster': Input should be a valid integer, unable to parse string as an       │\n│ integer                                                                                          │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
    "stdout": "",
    "token_file_after": null,
    "token_file_before": null
@@ -6190,7 +6190,7 @@
    "files": {},
    "input": null,
    "requests": [],
-   "stderr": "Usage: greenhouse windows add [OPTIONS]\nTry 'greenhouse windows add --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ Invalid value for '--start-hour': 24 is not in the range 0<=x<=23.                               │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
+   "stderr": "Usage: greenhouse windows add [OPTIONS]\nTry 'greenhouse windows add --help' for help.\n╭─ Error ──────────────────────────────────────────────────────────────────────────────────────────╮\n│ Invalid value for '--start-hour': Input should be less than or equal to 23                       │\n╰──────────────────────────────────────────────────────────────────────────────────────────────────╯\n",
    "stdout": "",
    "token_file_after": null,
    "token_file_before": null

@@ -7,7 +7,7 @@
 │ *    name      <str>  Cluster name [required]                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --location           <str>  Location description                                                 │
-│ --environment        <str>  indoor or outdoor [default: indoor]                                  │
-│ --help                      Show this message and exit.                                          │
+│ --location           <str>   Location description                                                │
+│ --environment        <str>   indoor or outdoor [default: indoor]                                 │
+│ --help               <bool>  Show this message and exit.                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

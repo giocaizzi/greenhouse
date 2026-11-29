@@ -7,7 +7,7 @@
 │ *    window_id      <int>  Window ID [required]                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ *  --cluster          <int>  Cluster the window belongs to [required]                            │
-│    --yes      -y             Skip confirmation prompt                                            │
-│    --help                    Show this message and exit.                                         │
+│ *  --cluster          <int>   Cluster the window belongs to [required]                           │
+│    --yes      -y      <bool>  Skip confirmation prompt                                           │
+│    --help             <bool>  Show this message and exit.                                        │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

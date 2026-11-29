@@ -7,6 +7,6 @@
  syncs only that cluster.
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --cluster        <int>  Sync just this cluster (default: all)                                    │
-│ --help                  Show this message and exit.                                              │
+│ --cluster        <int>   Sync just this cluster (default: all)                                   │
+│ --help           <bool>  Show this message and exit.                                             │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
