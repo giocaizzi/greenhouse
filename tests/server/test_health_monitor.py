@@ -639,6 +639,75 @@ class TestUnraisedAlarmRetry:
         assert repo.get_open_alert_by_key(key) is not None
 
 
+class TestUnresolvedAlarmRetry:
+    """Server B2: a cleared alarm whose resolve was lost is resolved on a later poll, not left open."""
+
+    def test_failed_resolve_is_retried_on_next_observation(
+        self,
+        monitor: MonitorFixture,
+        repo: IrrigationRepository,
+        cluster_irrigator_sensor: tuple[Irrigator, Sensor],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The resolve raises once: the alert stays open, and the next healthy poll resolves it."""
+        monitor_, irr_adapter, _, _ = monitor
+        irrigator, _ = cluster_irrigator_sensor
+        key = f"health:irrigator:{irrigator.id}:no_water"
+        irr_adapter.set_health(_state(alarms=frozenset({HealthAlarm.NO_WATER})))
+        monitor_.poll_irrigator(irrigator)
+
+        real_resolve = IrrigationRepository.resolve_alert
+
+        def locked(_self: IrrigationRepository, *_args: object, **_kwargs: object) -> Never:
+            msg = "database is locked"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(IrrigationRepository, "resolve_alert", locked)
+        irr_adapter.set_health(_state())
+        monitor_.poll_irrigator(irrigator)
+        assert repo.get_open_alert_by_key(key) is not None
+        assert monitor_.is_actuation_blocked(irrigator) == (False, [])
+
+        monkeypatch.setattr(IrrigationRepository, "resolve_alert", real_resolve)
+        monitor_.poll_irrigator(irrigator)  # still healthy, no transition — but the resolve is owed
+        assert repo.get_open_alert_by_key(key) is None
+
+    def test_resolve_lost_to_a_failed_commit_is_retried_by_the_next_poll(
+        self,
+        monitor: MonitorFixture,
+        repo: IrrigationRepository,
+        cluster_irrigator_sensor: tuple[Irrigator, Sensor],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The health job's commit fails after the resolve: the rollback reopens it, the next poll resolves it."""
+        monitor_, irr_adapter, _, _ = monitor
+        irrigator, _ = cluster_irrigator_sensor
+        key = f"health:irrigator:{irrigator.id}:no_water"
+        irr_adapter.set_health(_state(alarms=frozenset({HealthAlarm.NO_WATER})))
+        monitor_.poll_irrigator(irrigator)
+        repo.commit()
+
+        session = repo.session
+        real_commit = session.commit
+        calls = {"n": 0}
+
+        def _commit_fails_once() -> None:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                msg = "database is locked"
+                raise RuntimeError(msg)
+            real_commit()
+
+        monkeypatch.setattr(session, "commit", _commit_fails_once)
+        irr_adapter.set_health(_state())
+        monitor_.poll_all()
+        assert repo.get_open_alert_by_key(key) is not None  # the resolve was rolled back
+
+        monitor_.poll_all()  # still healthy, no transition — but the resolve is owed
+        session.rollback()  # read only what was committed
+        assert repo.get_open_alert_by_key(key) is None
+
+
 class TestRestoreFromOpenAlerts:
     """B-9 fixed: after a restart the cache is rebuilt from the unresolved health alerts."""
 

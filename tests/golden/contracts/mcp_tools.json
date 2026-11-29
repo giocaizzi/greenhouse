@@ -3360,7 +3360,7 @@
   {
    "name": "start_irrigator",
    "title": "Start irrigator",
-   "description": "Manually start an irrigator through its device adapter.\n\nSide effects: actuates physical hardware, records a `start` irrigation\nevent with `triggered_by=\"manual\"` and arms the 30-min post-watering\nleak / stuck-valve check (as every real watering does). Bypasses the\nsmart-decision engine, including an open leak hold.\n\nArgs:\n    irrigator_id: Irrigator to actuate.\n    request: Optional `minutes` for run duration.\n\nReturns:\n    `success=True` and the adapter's start message.\n\nRaises:\n    HTTPException: 404 if the irrigator is unknown, 422 if `minutes`\n        is below 1, 409 if the cluster daily cap or max-events-per-day\n        limit would be exceeded or the global dry run (`dry_run_global`\n        preference) is on — the refusal is logged and no pump starts, 503\n        if Tuya credentials are missing or the irrigator model has no\n        adapter, 502 if the device fails to start, 500 if the start could\n        not be recorded (the irrigator is stopped again).",
+   "description": "Manually start an irrigator through its device adapter.\n\nSide effects: actuates physical hardware, records a `start` irrigation\nevent with `triggered_by=\"manual\"` and arms the 30-min post-watering\nleak / stuck-valve check (as every real watering does). Bypasses the\nsmart-decision engine, including an open leak hold, but not the\ndevice-health gate: an open no-water, rain or offline alarm refuses the\nstart unless `force=true`, which overrides that gate only and logs a\nwarning activity row.\n\nArgs:\n    irrigator_id: Irrigator to actuate.\n    request: Optional `minutes` for run duration and `force`.\n\nReturns:\n    `success=True` and the adapter's start message.\n\nRaises:\n    HTTPException: 404 if the irrigator is unknown, 422 if `minutes`\n        is below 1, 409 if the device health blocks the start (without\n        `force`), the cluster daily cap or max-events-per-day\n        limit would be exceeded or the global dry run (`dry_run_global`\n        preference) is on — the dry-run refusal is logged and no pump starts, 503\n        if Tuya credentials are missing or the irrigator model has no\n        adapter, 502 if the device fails to start, 500 if the start could\n        not be recorded (the irrigator is stopped again).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3379,6 +3379,12 @@
        }
       ],
       "title": "Minutes"
+     },
+     "force": {
+      "type": "boolean",
+      "title": "Force",
+      "description": "Start despite a device-health block (no water, rain, offline); logged as a warning. Caps and the global dry run still apply",
+      "default": false
      }
     },
     "required": [
@@ -8585,13 +8591,19 @@
       },
       "type": "array",
       "title": "Cells"
+     },
+     "timezone": {
+      "type": "string",
+      "title": "Timezone",
+      "description": "Zone the weekdays and hours are in: the timezone preference (UTC if unknown)"
      }
     },
     "type": "object",
     "required": [
      "cluster_id",
      "days",
-     "cells"
+     "cells",
+     "timezone"
     ],
     "title": "HeatmapResponse",
     "description": "Payload for the 7x24 irrigation heatmap.",

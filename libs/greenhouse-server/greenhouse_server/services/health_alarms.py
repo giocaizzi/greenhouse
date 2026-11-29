@@ -115,6 +115,27 @@ def unresolved_alarms_by_entity(repo: IrrigationRepository) -> dict[tuple[str, i
     return {key: frozenset(alarms) for key, alarms in found.items()}
 
 
+def open_health_alarms(repo: IrrigationRepository, entity_type: EntityType, entity_id: int) -> frozenset[HealthAlarm]:
+    """The alarms one device has an unresolved health alert for."""
+    return frozenset(
+        alarm for alarm in HealthAlarm if repo.get_open_alert_by_key(health_dedup_key(entity_type, entity_id, alarm))
+    )
+
+
+def resolve_health_alert(
+    repo: IrrigationRepository, entity_type: EntityType, entity_id: int, alarm: HealthAlarm
+) -> bool:
+    """Resolve the alarm's open alert, if any; False when that failed (lookup included), never raised."""
+    try:
+        existing = repo.get_open_alert_by_key(health_dedup_key(entity_type, entity_id, alarm))
+        if existing is not None:
+            repo.resolve_alert(existing.id)
+    except Exception:
+        logger.exception("Failed to resolve health alert %s for %s %d", alarm.value, entity_type, entity_id)
+        return False
+    return True
+
+
 def _known_alarm(code: str) -> HealthAlarm | None:
     """The :class:`HealthAlarm` an alert code names, or None for a code this version does not know."""
     try:

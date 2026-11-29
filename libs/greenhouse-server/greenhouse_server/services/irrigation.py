@@ -2,6 +2,7 @@
 
 import logging
 import time as _time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Required, TypedDict, Unpack, cast
 
@@ -30,6 +31,7 @@ from greenhouse_core.plant_db import PlantDatabase, plant_care_data
 from greenhouse_core.repository import IrrigationRepository
 from greenhouse_server.services.actuation_gates import first_gate_block
 from greenhouse_server.services.alerts import raise_alert, sync_cluster_alerts
+from greenhouse_server.services.decision_audit import restore_decision_log
 from greenhouse_server.services.health_monitor import DeviceHealthMonitor
 from greenhouse_server.services.irrigation_jobs import _schedule_leak_check, record_leak_check_armed
 from greenhouse_server.services.maintenance import AlertFinding, collect_learning_alerts, collect_maintenance_alerts
@@ -46,7 +48,7 @@ from greenhouse_server.services.sync import ClusterSnapshot, SyncService
 from greenhouse_server.services.weather import WeatherClient
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from greenhouse_core.devices import AbstractIrrigatorAdapter
     from greenhouse_core.logic.cleaning import CleanedReading
@@ -56,6 +58,25 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 CHECK_FAILED_ALERT_CODE = "check_failed"
+
+
+def start_device(adapter: "AbstractIrrigatorAdapter", irrigator: "Irrigator", minutes: int | None) -> tuple[bool, str]:
+    """``adapter.start``, where a raised error (a transport failure the adapters let propagate) is a failed start.
+
+    Both front doors then handle it like a refused start: the pipeline records ``attempted`` and
+    raises ``actuation_failed`` (invariant 12), a manual start answers 502. The device may still
+    have accepted the command (a lost reply), so a best-effort stop follows; its own failure is
+    only logged and never replaces the start's error.
+    """
+    try:
+        return adapter.start(irrigator, minutes)
+    except Exception as exc:  # a transport error: the failed start's message, logged with its traceback
+        logger.warning("adapter.start raised for irrigator %d", irrigator.id, exc_info=True)
+        try:
+            adapter.stop(irrigator)
+        except Exception:  # best effort: the start's error is the one reported
+            logger.warning("best-effort stop after a raised start failed for irrigator %d", irrigator.id, exc_info=True)
+        return False, f"adapter.start raised: {exc}"
 
 
 def stop_unrecorded_start(
@@ -255,6 +276,8 @@ class IrrigationService:
         self._plant_db = plant_db
         self._health_monitor = hooks.get("health_monitor")
         self._notifier = hooks.get("notifier")
+        # The last decision whose ``decision_logs`` row is not committed yet: a crash's rollback re-inserts it.
+        self._uncommitted_decision: tuple[IrrigationDecision, TriggeredBy] | None = None
 
     def _resolve_temperature(
         self,
@@ -296,13 +319,12 @@ class IrrigationService:
     def _decide(self, cluster_id: int, temp: float, *, force: bool) -> "IrrigationDecision | None":
         """Run (and persist) the engine; ``force`` records a manual trigger and bypasses quiet hours."""
         logic = IrrigationLogic(self._repo, self._plant_db, weather_client=self._weather)
-        return logic.decide_for_cluster(
-            cluster_id,
-            current_temp=temp,
-            persist=True,
-            triggered_by=TRIGGERED_BY_MANUAL if force else TRIGGERED_BY_AUTO,
-            bypass_quiet_hours=force,
+        triggered_by = TRIGGERED_BY_MANUAL if force else TRIGGERED_BY_AUTO
+        decision = logic.decide_for_cluster(
+            cluster_id, current_temp=temp, persist=True, triggered_by=triggered_by, bypass_quiet_hours=force
         )
+        self._uncommitted_decision = (decision, triggered_by) if decision is not None else None
+        return decision
 
     def _log_decision_skip(self, cluster_id: int, decision: "IrrigationDecision") -> None:
         """Record an automatic skip in the activity log (no payload, unlike the health-gate skip)."""
@@ -333,7 +355,7 @@ class IrrigationService:
         """Start the pump, durably record the run, then apply the started / failed follow-ups to ``result``."""
         duration = act.decision.duration_minutes
         irrigator_id = act.irrigator.id  # read before any write can fail
-        success, output = act.adapter.start(act.irrigator, duration)
+        success, output = start_device(act.adapter, act.irrigator, duration)
         # One timestamp for the event row, the leak check and the watcher, so
         # the restart re-arm (which reads the row) can match the leak check.
         started_at = int(_time.time())
@@ -390,6 +412,7 @@ class IrrigationService:
         if act.triggered_by != TRIGGERED_BY_AUTO:
             record_leak_check_armed(self._repo, act.irrigator, started_at, triggered_by=act.triggered_by)
         self._repo.commit()
+        self._uncommitted_decision = None  # the row is durable now, with the run's start
 
     @staticmethod
     def _arm_follow_ups(act: _Actuation, started_at: int) -> None:
@@ -522,7 +545,39 @@ class IrrigationService:
         An IRRIGATE decision then passes the server's actuation gates, in order: the
         device-health gate, the per-day caps, then the global dry run (``dry_run_global``).
         Each turns the run into a logged skip; nothing bypasses them, ``force`` included.
+
+        A crash after the engine decided keeps the decision's row (see :meth:`_keeping_decision`).
         """
+        with self._keeping_decision():
+            return self._run_pipeline(cluster_id, temp_override, dry_run=dry_run, no_sync=no_sync, force=force)
+
+    @contextmanager
+    def _keeping_decision(self) -> "Iterator[None]":
+        """Invariant 6 on a crash: roll back, re-insert the evaluation's uncommitted decision row, commit, re-raise.
+
+        The engine writes the row in the caller's open transaction, so whatever rolls the crash
+        back (the route's session, the check job) would erase it with the rest.
+        """
+        try:
+            yield
+        except Exception:
+            lost = self._uncommitted_decision
+            if lost is not None:
+                self._restore_lost_decision(lost[0].cluster_id)
+                self._repo.commit()
+            raise
+
+    def _restore_lost_decision(self, cluster_id: int) -> None:
+        """Roll back, then re-insert ``cluster_id``'s uncommitted decision row, if any (the caller commits)."""
+        self._repo.rollback()
+        lost, self._uncommitted_decision = self._uncommitted_decision, None
+        if lost is not None and lost[0].cluster_id == cluster_id:
+            restore_decision_log(self._repo, lost[0], triggered_by=lost[1])
+
+    def _run_pipeline(
+        self, cluster_id: int, temp_override: float | None, *, dry_run: bool, no_sync: bool, force: bool
+    ) -> PipelineResult:
+        """:meth:`run_irrigation_pipeline`'s body."""
         cluster = self._repo.get_cluster(cluster_id)
         if not cluster:
             return _error_result("cluster not found")
@@ -597,7 +652,15 @@ class IrrigationService:
         return {"cluster_name": cluster.name, "sensors": sensor_statuses, "needs_water": needs_water}
 
     def check_cluster(self, cluster_id: int) -> CheckResult:
-        """Check a single cluster: irrigate if has irrigators, monitor otherwise."""
+        """Check a single cluster: irrigate if has irrigators, monitor otherwise.
+
+        A crash after the pipeline decided keeps the decision's row (see :meth:`_keeping_decision`).
+        """
+        with self._keeping_decision():
+            return self._check_cluster(cluster_id)
+
+    def _check_cluster(self, cluster_id: int) -> CheckResult:
+        """:meth:`check_cluster`'s body."""
         cluster = self._repo.get_cluster(cluster_id)
         if not cluster:
             return {"cluster_id": cluster_id, "cluster_name": "unknown", "action": "error", "notes": "not found"}
@@ -644,6 +707,7 @@ class IrrigationService:
                 result = self.check_cluster(cluster_id)
                 self._resolve_stale_check_alert(cluster_id)
                 self._repo.commit()
+                self._uncommitted_decision = None
             except Exception as e:  # noqa: BLE001
                 result = self._record_check_failure(cluster_id, cluster_name, e)
             results.append(result)
@@ -656,11 +720,11 @@ class IrrigationService:
             self._repo.resolve_alert(stale.id)
 
     def _record_check_failure(self, cluster_id: int, cluster_name: str, exc: Exception) -> CheckResult:
-        """Roll back the crashed cluster alone, log it, raise ``check_failed`` and commit.
+        """Roll back the crashed cluster alone (its decision row kept), log it, raise ``check_failed``, commit.
 
         Called from inside the ``except`` block; the exception is passed explicitly so the traceback is kept.
         """
-        self._repo.rollback()
+        self._restore_lost_decision(cluster_id)
         logger.error("Check failed for cluster %s", cluster_id, exc_info=exc)
         self._repo.upsert_alert(
             f"{CHECK_FAILED_ALERT_CODE}:cluster:{cluster_id}",

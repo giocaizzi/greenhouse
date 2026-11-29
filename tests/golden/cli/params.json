@@ -2390,6 +2390,30 @@
     "secondary_opts": [],
     "type": "int",
     "type_class": "IntParamType"
+   },
+   {
+    "default": false,
+    "envvar": null,
+    "expose_value": true,
+    "help": "Start despite a device-health alarm (no water, rain, offline); logged",
+    "hidden": false,
+    "hide_input": false,
+    "is_eager": false,
+    "is_flag": true,
+    "kind": "option",
+    "max": null,
+    "min": null,
+    "multiple": false,
+    "name": "force",
+    "nargs": 1,
+    "opts": [
+     "--force"
+    ],
+    "prompt": null,
+    "required": false,
+    "secondary_opts": [],
+    "type": "boolean",
+    "type_class": "BoolParamType"
    }
   ],
   "path": "greenhouse irrigator start",

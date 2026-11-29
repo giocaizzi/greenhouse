@@ -226,6 +226,11 @@ class StartIrrigatorRequest(BaseModel):
     """Body for a manual start; omit ``minutes`` to run the configured default duration."""
 
     minutes: int | None = Field(default=None, ge=1)
+    force: bool = Field(
+        default=False,
+        description="Start despite a device-health block (no water, rain, offline); logged as a warning. "
+        "Caps and the global dry run still apply",
+    )
 
 
 class LogManualRequest(BaseModel):
@@ -1253,6 +1258,7 @@ class HeatmapResponse(BaseModel):
     cluster_id: int
     days: int
     cells: list[HeatmapCell]
+    timezone: str = Field(description="Zone the weekdays and hours are in: the timezone preference (UTC if unknown)")
 
 
 class PlantHealthTimelineResponse(BaseModel):

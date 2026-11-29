@@ -2518,10 +2518,54 @@
    "requests": [
     {
      "authorization": null,
-     "content": "{\"minutes\":null}",
+     "content": "{\"minutes\":null,\"force\":false}",
      "content_type": "application/json",
      "json": {
+      "force": false,
       "minutes": null
+     },
+     "method": "POST",
+     "path": "/api/v1/irrigators/9/start",
+     "query": [],
+     "raw_path": "/api/v1/irrigators/9/start",
+     "url": "http://localhost:8000/api/v1/irrigators/9/start"
+    }
+   ],
+   "stderr": "",
+   "stdout": "{\n  \"echo\": \"POST /api/v1/irrigators/9/start\",\n  \"ok\": true\n}\n",
+   "token_file_after": null,
+   "token_file_before": null
+  },
+  "irrigator.start.force": {
+   "argv": [
+    "greenhouse",
+    "irrigator",
+    "start",
+    "9",
+    "--minutes",
+    "5",
+    "--force"
+   ],
+   "clients": [
+    {
+     "base_url": "http://localhost:8000",
+     "headers": {},
+     "timeout": 30.0
+    }
+   ],
+   "env": {},
+   "exception": null,
+   "exit_code": 0,
+   "files": {},
+   "input": null,
+   "requests": [
+    {
+     "authorization": null,
+     "content": "{\"minutes\":5,\"force\":true}",
+     "content_type": "application/json",
+     "json": {
+      "force": true,
+      "minutes": 5
      },
      "method": "POST",
      "path": "/api/v1/irrigators/9/start",
@@ -2559,9 +2603,10 @@
    "requests": [
     {
      "authorization": null,
-     "content": "{\"minutes\":5}",
+     "content": "{\"minutes\":5,\"force\":false}",
      "content_type": "application/json",
      "json": {
+      "force": false,
       "minutes": 5
      },
      "method": "POST",
@@ -9572,10 +9617,43 @@
    "requests": [
     {
      "authorization": "Bearer tok-direct",
-     "content": "{\"minutes\":null}",
+     "content": "{\"minutes\":null,\"force\":false}",
      "content_type": "application/json",
      "json": {
+      "force": false,
       "minutes": null
+     },
+     "method": "POST",
+     "path": "/api/v1/irrigators/9/start",
+     "query": [],
+     "raw_path": "/api/v1/irrigators/9/start",
+     "url": "http://client.example:8123/api/v1/irrigators/9/start"
+    }
+   ],
+   "returned": {
+    "echo": "POST /api/v1/irrigators/9/start",
+    "ok": true
+   }
+  },
+  "start_irrigator.force": {
+   "call": {
+    "args": [
+     9,
+     5
+    ],
+    "kwargs": {
+     "force": true
+    },
+    "method": "start_irrigator"
+   },
+   "requests": [
+    {
+     "authorization": "Bearer tok-direct",
+     "content": "{\"minutes\":5,\"force\":true}",
+     "content_type": "application/json",
+     "json": {
+      "force": true,
+      "minutes": 5
      },
      "method": "POST",
      "path": "/api/v1/irrigators/9/start",
@@ -9601,9 +9679,10 @@
    "requests": [
     {
      "authorization": "Bearer tok-direct",
-     "content": "{\"minutes\":5}",
+     "content": "{\"minutes\":5,\"force\":false}",
      "content_type": "application/json",
      "json": {
+      "force": false,
       "minutes": 5
      },
      "method": "POST",

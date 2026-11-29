@@ -7,15 +7,16 @@ has not completed, and every completed check leaves a ``leak_check`` activity
 row so re-arming (and a duplicate job run) is idempotent.
 """
 
+import json
 import time
-from typing import Never
+from typing import Any, Never
 
 import pytest
 from apscheduler.job import Job
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from greenhouse_core.constants import LEAK_CHECK_DELAY_SECONDS, LEAK_HOLD_HOURS
+from greenhouse_core.constants import LEAK_CHECK_DELAY_SECONDS, LEAK_CHECK_RETRY_AFTER_SYNC_SECONDS, LEAK_HOLD_HOURS
 from greenhouse_core.models import (
     ENTITY_CLUSTER,
     EVENT_ACTION_START,
@@ -223,6 +224,219 @@ class TestRearm:
         _, iid = _seed(app)
         _start(app, iid, int(time.time()) - 600)
         assert irrigation_jobs_mod.rearm_leak_checks() == 0
+
+
+def _add_sensor(app: FastAPI, cid: int, device_id: str = "fake_tuya_device_11223344") -> int:
+    session = app.state.session_factory()
+    try:
+        sid = IrrigationRepository(session).add_sensor(cid, device_id, "Probe", "tuya.tr301z", {})
+        session.commit()
+        return sid
+    finally:
+        session.close()
+
+
+def _add_settled_readings(app: FastAPI, sid: int, started_at: int) -> None:
+    """A baseline, then a dose that landed and plateaued: a settled verdict."""
+    session = app.state.session_factory()
+    try:
+        repo = IrrigationRepository(session)
+        for i, soil in enumerate((41.0, 40.0, 40.0)):
+            repo.add_sensor_reading(sid, timestamp=started_at - 600 - i * 1800, soil_moisture=soil)
+        for i, soil in enumerate((62.0, 61.0, 60.0)):
+            repo.add_sensor_reading(sid, timestamp=started_at + 300 + i * 500, soil_moisture=soil)
+        session.commit()
+    finally:
+        session.close()
+
+
+def _leak_activity(app: FastAPI, cid: int) -> list[tuple[str, str, dict[str, object]]]:
+    """``(code, message, payload)`` of the cluster's leak-check activity rows, oldest first."""
+    session = app.state.session_factory()
+    try:
+        rows = IrrigationRepository(session).list_activity_events_since(
+            0,
+            source=SOURCE_LEAK,
+            codes=("leak_check", "leak_check_inconclusive"),
+            entity_type=ENTITY_CLUSTER,
+            entity_id=cid,
+        )
+        return [(r.code, r.message, json.loads(r.payload_json or "{}")) for r in reversed(rows)]
+    finally:
+        session.close()
+
+
+class TestInconclusiveCheck:
+    """A check with no readings to judge is logged as inconclusive and stays owed (server B1)."""
+
+    @pytest.mark.usefixtures("running_scheduler")
+    def test_all_inconclusive_check_is_not_marked_done_and_retries_after_the_next_sync(self, app: FastAPI) -> None:
+        """Sensor rows land at sync time, so a 30-min check usually has nothing to judge yet.
+
+        It used to write "no leak found" and the done marker, so the check never ran on the
+        readings the next sync brought. Now it records ``leak_check_inconclusive``, writes no
+        marker (a restart still re-arms it) and schedules one retry after the next sensor sync.
+        """
+        cid, iid = _seed(app)
+        sid = _add_sensor(app, cid)
+        ts = _start(app, iid, int(time.time()) - 2700)
+
+        irrigation_jobs_mod._run_leak_check(cid, ts)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        assert _leak_activity(app, cid) == [
+            (
+                "leak_check_inconclusive",
+                "post-irrigation leak check inconclusive: 1 sensor(s) lacked readings; retrying after the next sync",
+                {"started_at": ts, "inconclusive_sensor_ids": [sid]},
+            )
+        ]
+        retry = _leak_jobs()[f"leak-check-{cid}-{ts}-retry"]
+        sync_job = bg_scheduler.get_job("sensor_sync")
+        assert sync_job is not None
+        assert retry.next_run_time.timestamp() == pytest.approx(
+            sync_job.next_run_time.timestamp() + LEAK_CHECK_RETRY_AFTER_SYNC_SECONDS, abs=1
+        )
+        assert irrigation_jobs_mod.rearm_leak_checks() == 1  # still owed after a restart
+
+        _add_settled_readings(app, sid, ts)  # the sync brought the window's readings
+        retry.func(*retry.args, **retry.kwargs)
+        assert [(code, payload) for code, _, payload in _leak_activity(app, cid)][-1] == (
+            "leak_check",
+            {"started_at": ts, "flagged_sensor_ids": []},
+        )
+        bg_scheduler.remove_job(f"leak-check-{cid}-{ts}")
+        assert irrigation_jobs_mod.rearm_leak_checks() == 0  # done now
+
+    @pytest.mark.usefixtures("running_scheduler")
+    def test_inconclusive_retry_is_not_retried_again(self, app: FastAPI) -> None:
+        """The retry runs once: still nothing to judge is logged, left owed and not rescheduled."""
+        cid, iid = _seed(app)
+        _add_sensor(app, cid)
+        ts = _start(app, iid, int(time.time()) - 2700)
+
+        irrigation_jobs_mod._run_leak_check(cid, ts, retry=True)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        ((code, message, _payload),) = _leak_activity(app, cid)
+        assert code == "leak_check_inconclusive"
+        assert message == "post-irrigation leak check inconclusive: 1 sensor(s) lacked readings"
+        assert _leak_jobs() == {}
+
+    @pytest.mark.usefixtures("running_scheduler")
+    def test_partly_inconclusive_check_says_so_and_is_done(self, app: FastAPI) -> None:
+        """A check that judged some sensors completes, naming the ones it could not judge."""
+        cid, iid = _seed(app)
+        judged = _add_sensor(app, cid)
+        silent = _add_sensor(app, cid, "fake_tuya_device_55667788")
+        ts = _start(app, iid, int(time.time()) - 2700)
+        _add_settled_readings(app, judged, ts)
+
+        irrigation_jobs_mod._run_leak_check(cid, ts)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        assert _leak_activity(app, cid) == [
+            (
+                "leak_check",
+                "post-irrigation leak check: no leak found; 1 sensor(s) lacked readings",
+                {"started_at": ts, "flagged_sensor_ids": [], "inconclusive_sensor_ids": [silent]},
+            )
+        ]
+        assert _leak_jobs() == {}
+
+    def test_inconclusive_check_without_a_running_scheduler_stays_owed(self, app: FastAPI) -> None:
+        """No scheduler to hold the retry: nothing is scheduled, nothing raises, and no done marker is written."""
+        cid, iid = _seed(app)
+        _add_sensor(app, cid)
+        ts = _start(app, iid, int(time.time()) - 2700)
+        assert not bg_scheduler.running
+
+        irrigation_jobs_mod._run_leak_check(cid, ts)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        assert [code for code, _, _ in _leak_activity(app, cid)] == ["leak_check_inconclusive"]
+        assert _leak_jobs() == {}
+
+    @pytest.mark.usefixtures("running_scheduler")
+    def test_retry_that_cannot_be_scheduled_does_not_lose_the_inconclusive_row(
+        self, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A scheduler error while adding the retry is swallowed: the check still records why it is owed."""
+        cid, iid = _seed(app)
+        _add_sensor(app, cid)
+        ts = _start(app, iid, int(time.time()) - 2700)
+
+        def _refuse(*_args: object, **_kwargs: object) -> Never:
+            msg = "jobstore unavailable"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(bg_scheduler, "add_job", _refuse)
+        irrigation_jobs_mod._run_leak_check(cid, ts)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        assert [code for code, _, _ in _leak_activity(app, cid)] == ["leak_check_inconclusive"]
+        assert _leak_jobs() == {}
+
+
+class _LogGateway:
+    """Fake DeviceGateway: serves canned device-log readings per device id and records each call."""
+
+    def __init__(self, history: dict[str, list[dict[str, Any]]], *, fail: bool = False) -> None:
+        self.history = history
+        self.fail = fail
+        self.calls: list[tuple[str, str]] = []
+
+    def get_device_logs(self, device_id: str, since_ms: int | None = None) -> list[dict[str, Any]]:
+        del since_ms  # the canned history ignores the window
+        self.calls.append(("get_device_logs", device_id))
+        if self.fail:
+            msg = "cloud unreachable"
+            raise ConnectionError(msg)
+        return self.history.get(device_id, [])
+
+    def group_logs_by_timestamp(self, logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return logs
+
+    def get_live_reading(self, device_id: str) -> dict[str, Any]:
+        self.calls.append(("get_live_reading", device_id))
+        return {}
+
+
+class TestCloudBackfillBeforeJudging:
+    """The leak check pulls each sensor's device log before judging, so it judges the real window."""
+
+    @pytest.mark.usefixtures("running_scheduler")
+    def test_backfilled_readings_are_judged_at_once(self, app: FastAPI) -> None:
+        """The window's readings are not in SQLite yet; one device-log read per sensor brings them in."""
+        cid, iid = _seed(app)
+        _add_sensor(app, cid)
+        ts = _start(app, iid, int(time.time()) - 2700)
+        settled = [(-600 - i * 1800, soil) for i, soil in enumerate((41.0, 40.0, 40.0))]
+        settled += [(300 + i * 500, soil) for i, soil in enumerate((62.0, 61.0, 60.0))]
+        gateway = _LogGateway(
+            {"fake_tuya_device_11223344": [{"timestamp": ts + o, "soil_moisture": s} for o, s in settled]}
+        )
+        app.state.device_gateway = gateway
+
+        irrigation_jobs_mod._run_leak_check(cid, ts)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        assert gateway.calls == [
+            ("get_device_logs", "fake_tuya_device_11223344"),
+            ("get_live_reading", "fake_tuya_device_11223344"),
+        ]
+        assert [(code, payload) for code, _, payload in _leak_activity(app, cid)] == [
+            ("leak_check", {"started_at": ts, "flagged_sensor_ids": []})
+        ]
+
+    @pytest.mark.usefixtures("running_scheduler")
+    def test_failed_cloud_read_falls_back_to_inconclusive_and_retry(self, app: FastAPI) -> None:
+        """A Cloud error is logged and the check judges what SQLite holds: inconclusive, retried after the sync."""
+        cid, iid = _seed(app)
+        _add_sensor(app, cid)
+        ts = _start(app, iid, int(time.time()) - 2700)
+        gateway = _LogGateway({}, fail=True)
+        app.state.device_gateway = gateway
+
+        irrigation_jobs_mod._run_leak_check(cid, ts)  # noqa: SLF001 — leak-check jobs have no public entry point
+
+        assert gateway.calls == [("get_device_logs", "fake_tuya_device_11223344")]
+        assert [code for code, _, _ in _leak_activity(app, cid)] == ["leak_check_inconclusive"]
+        assert f"leak-check-{cid}-{ts}-retry" in _leak_jobs()
 
 
 class TestStartupWiring:

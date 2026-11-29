@@ -84,11 +84,15 @@ def irrigator_show(
 @irrigator_app.command("start")
 def irrigator_start(
     ctx: typer.Context,
+    *,
     id: Annotated[int, typer.Argument(help="Irrigator ID")],  # noqa: A002 — the Python name is the click parameter name (tests/golden/cli/params.json)
     minutes: Annotated[int | None, typer.Option(help="Duration in minutes")] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Start despite a device-health alarm (no water, rain, offline); logged")
+    ] = False,
 ) -> None:
     """Start an irrigator."""
-    output(call(ctx, lambda c: c.start_irrigator(id, minutes)))
+    output(call(ctx, lambda c: c.start_irrigator(id, minutes, force=force)))
 
 
 @irrigator_app.command("stop")

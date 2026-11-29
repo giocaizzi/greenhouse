@@ -83,6 +83,9 @@ class LeakDetectionService:
         self._plant_db = plant_db
         self._notifier = notifier
         self._after_window_seconds = max(LEAK_AFTER_WINDOW_SECONDS, after_window_seconds)
+        # Sensors the last ``check_after_irrigation`` could not judge (too few readings), so the
+        # caller can tell "no leak found" from "nothing to judge yet".
+        self.inconclusive_sensor_ids: list[int] = []
 
     def check_after_irrigation(self, cluster_id: int, started_at: int) -> list[Alert]:
         """Raise critical alerts when a sensor shows signs of a leak or stuck valve.
@@ -103,9 +106,11 @@ class LeakDetectionService:
             started_at: Unix timestamp of the start event.
 
         Returns:
-            List of Alert rows that were created or refreshed.
+            List of Alert rows that were created or refreshed. The inconclusive sensors are left in
+            :attr:`inconclusive_sensor_ids`.
         """
         alerts: list[Alert] = []
+        self.inconclusive_sensor_ids = []
         for sensor in self._repo.get_sensors_in_cluster(cluster_id):
             alert = self._check_sensor(cluster_id, sensor, started_at)
             if alert is not None:
@@ -124,6 +129,7 @@ class LeakDetectionService:
                 sensor.id,
                 started_at,
             )
+            self.inconclusive_sensor_ids.append(sensor.id)
             return None
         reason, evidence = verdict
         if reason is None:

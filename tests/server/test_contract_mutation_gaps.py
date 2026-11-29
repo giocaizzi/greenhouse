@@ -710,7 +710,7 @@ def test_manual_start_checks_registry_before_caps(db: IrrigationRepository) -> N
         irrigator_id=irr.id, action=EventAction.START, triggered_by=TriggeredBy.MANUAL, duration_minutes=2
     )
     with pytest.raises(ManualActionError) as exc:
-        manual_start(db, None, None, irr, ManualStart(3, via="API"))
+        manual_start(db, None, None, irr, ManualStart(3, via="API"), health_monitor=None)
     assert exc.value.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
 
@@ -727,8 +727,8 @@ def test_manual_start_schedules_a_manual_watcher(db: IrrigationRepository, monke
         lambda irrigator_id, minutes, started_at, **kw: calls.append((irrigator_id, minutes, started_at, kw)),
     )
     _, irr, registry = _manual_world(db)
-    assert manual_start(db, registry, None, irr, ManualStart(4, via="API")) == "started"
-    assert manual_start(db, registry, None, irr, ManualStart(None, via="API")) == "started"
+    assert manual_start(db, registry, None, irr, ManualStart(4, via="API"), health_monitor=None) == "started"
+    assert manual_start(db, registry, None, irr, ManualStart(None, via="API"), health_monitor=None) == "started"
     assert calls == [(irr.id, 4, FROZEN_TS, {"triggered_by": "manual"})]
 
 

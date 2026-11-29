@@ -30,11 +30,12 @@ Contracts / invariants guarded here:
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack, cast
+from typing import TYPE_CHECKING, Any, NoReturn, TypedDict, Unpack, cast
 
 import pytest
 import time_machine
@@ -45,12 +46,14 @@ from sqlalchemy.orm import Session
 from golden import FROZEN_INSTANT, FROZEN_TS, assert_golden_json, install_offline_weather
 from greenhouse_core.constants import LEAK_ALERT_CODE, LEAK_CHECK_SETTLE_SECONDS
 from greenhouse_core.devices.health import DeviceHealthState, HealthAlarm
-from greenhouse_core.logic.decision import IrrigationDecision
-from greenhouse_core.models import ENTITY_SENSOR, SOURCE_LEAK, Base
+from greenhouse_core.logic.decision import Action, IrrigationDecision
+from greenhouse_core.models import ENTITY_SENSOR, SOURCE_LEAK, TRIGGERED_BY_AUTO, Base
 from greenhouse_core.repository import IrrigationRepository
 from greenhouse_server.deps import get_device_gateway, get_device_registry, get_weather_client
 from greenhouse_server.scheduler import scheduler as bg_scheduler
 from greenhouse_server.scheduler import start_scheduler, stop_scheduler
+from greenhouse_server.services import irrigation as irrigation_mod
+from greenhouse_server.services.decision_audit import restore_decision_log
 from greenhouse_server.services.health_monitor import DeviceHealthMonitor
 from greenhouse_server.services.vacation import cluster_budgets, vacation_days
 from server.conftest import _make_stubbed_app
@@ -1237,6 +1240,187 @@ def test_reraised_alert_is_renotified(pipeline: Pipeline) -> None:
     assert [n["kind"] for n in pipeline.notifier.sent] == ["alert", "alert"]
 
 
+def _start_raises(_irrigator: object, _minutes: int | None = None) -> tuple[bool, str]:
+    """``adapter.start`` hitting a transport error (the adapters let it propagate)."""
+    msg = "cloud switch unreachable"
+    raise ConnectionError(msg)
+
+
+def test_pipeline_start_that_raises_is_an_attempted_run(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An ``adapter.start`` that raises is a failed start, like one that returns False (invariant 12).
+
+    It used to escape the pipeline: no ``attempted`` event, no ``actuation_failed`` alert, and the
+    API answered 500 with the decision row rolled back.
+    """
+    pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "start", _start_raises)
+    pipeline.mark()
+    entry = _irrigate(pipeline)
+    assert entry["status"] == HTTPStatus.OK
+    assert (entry["response"]["action"], entry["response"]["reason"]) == (
+        "error",
+        "irrigator failed: adapter.start raised: cloud switch unreachable",
+    )
+    rows = pipeline.db_rows()
+    assert [(e["action"], e["triggered_by"]) for e in rows["irrigation_events"]] == [("attempted", "auto")]
+    assert [(a["code"], a["status"]) for a in rows["alerts"]] == [("actuation_failed", "open")]
+    assert [d["action"] for d in rows["decision_logs"]] == ["irrigate"]
+
+
+def test_manual_start_that_raises_answers_502(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A manual start whose ``adapter.start`` raises is a device failure (502), not a server error (500)."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "start", _start_raises)
+    pipeline.mark()
+    entry = pipeline.call("POST", f"/api/v1/irrigators/{ids['irrigator_id']}/start", {"minutes": 3})
+    assert (entry["status"], entry["response"]) == (
+        HTTPStatus.BAD_GATEWAY,
+        {"detail": "adapter.start raised: cloud switch unreachable"},
+    )
+    assert pipeline.db_rows()["irrigation_events"] == []
+
+
+def test_start_that_raises_gets_a_best_effort_stop(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The device may have accepted a start whose reply was lost: a stop follows, so no unrecorded run continues."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "start", _start_raises)
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3})
+    assert resp.status_code == HTTPStatus.BAD_GATEWAY
+    assert ("stop", ids["irrigator_id"]) in pipeline.wiring.irrigator.calls
+
+
+def test_failed_best_effort_stop_never_masks_the_start_error(
+    pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A stop that raises too is logged; the answer still carries the start's own error."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "start", _start_raises)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "stop", _boom)
+    with caplog.at_level(logging.WARNING, logger="greenhouse_server.services.irrigation"):
+        resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3})
+    assert (resp.status_code, resp.json()) == (
+        HTTPStatus.BAD_GATEWAY,
+        {"detail": "adapter.start raised: cloud switch unreachable"},
+    )
+    assert any("best-effort stop" in r.getMessage() for r in caplog.records)
+
+
+def _boom(*_args: object, **_kwargs: object) -> NoReturn:
+    msg = "crashed after the decision"
+    raise RuntimeError(msg)
+
+
+def test_irrigate_crash_after_the_decision_keeps_its_row(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Invariant 6 on ``/irrigate``: a crash after the engine decided still leaves the decision row (not actuated)."""
+    pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(irrigation_mod.IrrigationService, "_actuation_target", _boom)
+    pipeline.mark()
+    resp = pipeline.client.post("/api/v1/clusters/1/irrigate", json={})
+    assert resp.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    rows = pipeline.db_rows()
+    assert [(d["action"], d["actuated"]) for d in rows["decision_logs"]] == [("irrigate", False)]
+    assert rows["irrigation_events"] == []
+
+
+def test_check_cluster_crash_after_the_decision_keeps_its_row(
+    pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Invariant 6 on ``/clusters/{id}/check``: an alert reconcile that crashes after a skip keeps the skip's row."""
+    pipeline.seed_cluster(soil=88.0)
+    monkeypatch.setattr(irrigation_mod, "sync_cluster_alerts", _boom)
+    pipeline.mark()
+    resp = pipeline.client.post("/api/v1/clusters/1/check")
+    assert resp.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    rows = pipeline.db_rows()
+    assert [(d["action"], d["actuated"]) for d in rows["decision_logs"]] == [("skip", False)]
+    assert rows["activity_events"] == []  # the rest of the evaluation stays rolled back
+
+
+def test_restore_decision_log_rewrites_only_a_persisted_decision(pipeline: Pipeline) -> None:
+    """A decision the engine never persisted (no row id) gets no row; a persisted one gets a fresh unactuated row."""
+    pipeline.seed_cluster(soil=88.0)
+    pipeline.mark()
+
+    def decision(log_id: int | None) -> IrrigationDecision:
+        made = IrrigationDecision(
+            cluster_id=1,
+            evaluated_at=FROZEN_TS,
+            action=Action.SKIP,
+            duration_minutes=0,
+            interval_hours=6,
+            confidence=0.9,
+        )
+        made.decision_log_id = log_id
+        return made
+
+    unpersisted, persisted = decision(None), decision(41)
+    with pipeline.repo() as repo:
+        restore_decision_log(repo, unpersisted, triggered_by=TRIGGERED_BY_AUTO)
+        restore_decision_log(repo, persisted, triggered_by=TRIGGERED_BY_AUTO)
+    rows = pipeline.db_rows()["decision_logs"]
+    assert [(d["action"], d["actuated"], d["triggered_by"]) for d in rows] == [("skip", False, "auto")]
+    assert unpersisted.decision_log_id is None
+    assert persisted.decision_log_id == rows[0]["id"]
+
+
+def test_manual_start_refuses_an_unhealthy_irrigator(pipeline: Pipeline) -> None:
+    """The device-health gate holds a manual start too: 409 naming the alarm and ``force``, nothing actuated."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.mark()
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3})
+    assert resp.status_code == HTTPStatus.CONFLICT
+    assert "no_water" in resp.json()["detail"]
+    assert "force" in resp.json()["detail"]
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == []
+    assert pipeline.db_rows()["irrigation_events"] == []
+
+
+def test_manual_start_force_bypasses_only_the_health_gate(pipeline: Pipeline, caplog: pytest.LogCaptureFixture) -> None:
+    """``force=true`` starts an unhealthy irrigator, leaving a warning activity row and log naming the alarm."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.mark()
+    with caplog.at_level(logging.WARNING, logger="greenhouse_server.services.manual_control"):
+        resp = pipeline.client.post(
+            f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3, "force": True}
+        )
+    (logged,) = [r for r in caplog.records if r.name == "greenhouse_server.services.manual_control"]
+    assert logged.levelname == "WARNING"
+    assert "device health gate overridden" in logged.getMessage()
+    assert "no_water" in logged.getMessage()
+    assert resp.status_code == HTTPStatus.OK
+    rows = pipeline.db_rows()
+    assert [(e["action"], e["triggered_by"]) for e in rows["irrigation_events"]] == [("start", "manual")]
+    (override,) = [a for a in rows["activity_events"] if a["code"] == "health_gate_overridden"]
+    assert override["severity"] == "warning"
+    assert "no_water" in override["message"]
+
+
+def test_manual_start_force_does_not_bypass_the_global_dry_run(pipeline: Pipeline) -> None:
+    """``force`` is not a dry-run escape: the start is still refused with 409 and no pump runs."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.api("PUT", "/api/v1/preferences", {"dry_run_global": True})
+    pipeline.mark()
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3, "force": True})
+    assert resp.status_code == HTTPStatus.CONFLICT
+    assert "global dry run" in resp.json()["detail"]
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == []
+
+
+def test_web_manual_start_honours_the_health_gate_and_its_force_box(pipeline: Pipeline) -> None:
+    """The web Start button refuses an unhealthy irrigator; ticking Force starts it like the API's ``force``."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    url = f"/irrigators/{ids['irrigator_id']}/start"
+    refused = pipeline.client.post(url, data={"minutes": "3"})
+    assert "device health blocks the start" in refused.text
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == []
+    pipeline.client.post(url, data={"minutes": "3", "force": "on"})
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == [("start", ids["irrigator_id"], 3)]
+
+
 def test_vacation_create_rejects_reversed_window(pipeline: Pipeline) -> None:
     """D5 (was B-8): ``POST /vacation`` validates ``starts_at < ends_at`` like ``PUT`` and the web forms.
 
@@ -1346,3 +1530,38 @@ def test_unrecorded_manual_start_is_stopped_and_refused(pipeline: Pipeline, capl
     assert pipeline.wiring.irrigator.calls == [("start", ids["irrigator_id"], 3), ("stop", ids["irrigator_id"])]
     assert any("compensating stop: stop_ok=True" in m for m in caplog.messages)
     assert pipeline.db_rows()["irrigation_events"] == []
+
+
+def test_manual_start_force_does_not_bypass_the_daily_cap(pipeline: Pipeline) -> None:
+    """``force`` overrides the health gate only: a forced start over the per-day cap is still a 409."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.api("PUT", "/api/v1/clusters/1/config", {"max_events_per_day": 1})
+    url = f"/api/v1/irrigators/{ids['irrigator_id']}/start"
+    assert pipeline.client.post(url, json={"minutes": 2, "force": True}).status_code == HTTPStatus.OK
+    pipeline.mark()
+    resp = pipeline.client.post(url, json={"minutes": 2, "force": True})
+    assert resp.status_code == HTTPStatus.CONFLICT
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == []
+
+
+def test_manual_start_force_that_the_device_refuses_leaves_no_override_row(pipeline: Pipeline) -> None:
+    """A forced start that never ran (502) must not claim, in the audit log, that the gate was overridden."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    _install_health_block(pipeline, ids)
+    pipeline.wiring.irrigator.start_result = (False, "device timeout")
+    pipeline.mark()
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3, "force": True})
+    assert resp.status_code == HTTPStatus.BAD_GATEWAY
+    rows = pipeline.db_rows()
+    assert [a for a in rows["activity_events"] if a["code"] == "health_gate_overridden"] == []
+    assert rows["irrigation_events"] == []
+
+
+def test_manual_start_still_bypasses_an_open_leak_hold(pipeline: Pipeline) -> None:
+    """The escape hatch: a healthy irrigator under an open leak alert still starts by hand, without ``force``."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    pipeline.raise_leak(1, ids["sensor_id"])
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 2})
+    assert resp.status_code == HTTPStatus.OK
+    assert [c for c in pipeline.wiring.irrigator.calls if c[0] == "start"] == [("start", ids["irrigator_id"], 2)]

@@ -347,7 +347,8 @@ class Heatmap(Static):
         cells = {(c["weekday"], c["hour"]): c for c in (payload or {}).get("cells", [])}
         peak = max((c["count"] for c in cells.values()), default=0)
         text = Text()
-        text.append(f"Irrigation heatmap — last {(payload or {}).get('days', 30)} days\n", style="bold")
+        days, zone = (payload or {}).get("days", 30), (payload or {}).get("timezone", "UTC")
+        text.append(f"Irrigation heatmap — last {days} days, hours in {zone}\n", style="bold")
         text.append("     " + "".join(f"{h:<3}" if h % 3 == 0 else "   " for h in range(24)) + "\n", style="dim")
         for day in range(7):
             text.append(f"{self.DAYS[day]}  ", style="dim")

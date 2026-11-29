@@ -30,9 +30,13 @@ class DeviceEndpoints(Transport):
         """Detach a cluster's irrigator (``DELETE /clusters/{id}/irrigator``)."""
         return self._object("DELETE", f"/api/v1/clusters/{cluster_id}/irrigator")
 
-    def start_irrigator(self, irrigator_id: int, minutes: int | None = None) -> JSONObject:
-        """Start watering now; ``minutes=None`` uses the device default (``POST /irrigators/{id}/start``)."""
-        return self._object("POST", f"/api/v1/irrigators/{irrigator_id}/start", json={"minutes": minutes})
+    def start_irrigator(self, irrigator_id: int, minutes: int | None = None, *, force: bool = False) -> JSONObject:
+        """Start watering now; ``minutes=None`` uses the device default (``POST /irrigators/{id}/start``).
+
+        ``force`` starts despite a device-health block (the server logs the override).
+        """
+        body = {"minutes": minutes, "force": force}
+        return self._object("POST", f"/api/v1/irrigators/{irrigator_id}/start", json=body)
 
     def stop_irrigator(self, irrigator_id: int) -> JSONObject:
         """Stop an irrigator now (``POST /irrigators/{id}/stop``)."""

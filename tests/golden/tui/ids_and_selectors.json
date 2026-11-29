@@ -537,6 +537,7 @@
   "water_now": [
    "Button#cancel",
    "Button#start",
+   "Checkbox#force",
    "Horizontal.dialog-buttons",
    "Horizontal.dialog-head",
    "Input#minutes",

@@ -169,6 +169,9 @@ LEAK_CHECK_DELAY_SECONDS = 1800  # run the check 30 min after the start event
 # ended plus this settle time (and never earlier than LEAK_CHECK_DELAY_SECONDS): 25 min, the
 # settling an automatic run of MAX_DURATION_MINUTES (5) gets before its 30-min check.
 LEAK_CHECK_SETTLE_SECONDS = 1500
+# A check with no sensor it could judge (rows land at sync time) is not marked done: it is retried
+# once, this long after the next sensor sync is due, so the readings that sync backfills are in.
+LEAK_CHECK_RETRY_AFTER_SYNC_SECONDS = 600
 
 # Baseline window BEFORE the start event. Sized well above the sync cadence
 # (GREENHOUSE_SYNC_INTERVAL_MINUTES, default 3h) because sensor rows land in
