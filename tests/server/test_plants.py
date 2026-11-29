@@ -25,7 +25,7 @@ class TestPlantCRUD:
 
         resp = client.get("/api/v1/clusters/1/plants")
         assert resp.status_code == HTTPStatus.OK
-        assert len(resp.json()) == 1
+        assert len(resp.json()["plants"]) == 1
 
     def test_add_to_nonexistent_cluster(self, client: TestClient) -> None:
         """Add to nonexistent cluster."""
@@ -37,7 +37,7 @@ class TestPlantCRUD:
         client.post("/api/v1/clusters", json={"name": "Empty"})
         resp = client.get("/api/v1/clusters/1/plants")
         assert resp.status_code == HTTPStatus.OK
-        assert resp.json() == []
+        assert resp.json() == {"cluster_id": 1, "plants": []}
 
     def test_sync_plants(self, seeded_client: TestClient) -> None:
         """Sync plants."""
@@ -134,8 +134,8 @@ class TestPlantMove:
         assert data["cluster_id"] == target_cluster_id
 
         # Plant now appears under the target cluster, not the source.
-        assert [p["id"] for p in client.get("/api/v1/clusters/2/plants").json()] == [plant_id]
-        assert client.get("/api/v1/clusters/1/plants").json() == []
+        assert [p["id"] for p in client.get("/api/v1/clusters/2/plants").json()["plants"]] == [plant_id]
+        assert client.get("/api/v1/clusters/1/plants").json()["plants"] == []
 
     def test_move_missing_plant_returns_404(self, client: TestClient) -> None:
         """Move missing plant returns 404."""
@@ -218,11 +218,11 @@ class TestPlantMove:
         assert resp.status_code == HTTPStatus.OK
 
         # The plant-linked sensor now belongs to cluster 2; the free sensor stays on 1.
-        target_sensors = client.get("/api/v1/clusters/2/sensors").json()
+        target_sensors = client.get("/api/v1/clusters/2/sensors").json()["sensors"]
         assert [s["tuya_device_id"] for s in target_sensors] == ["fake_tuya_device_aabbccdd"]
         assert [s["plant_id"] for s in target_sensors] == [plant_id]
 
-        source_sensors = client.get("/api/v1/clusters/1/sensors").json()
+        source_sensors = client.get("/api/v1/clusters/1/sensors").json()["sensors"]
         assert [s["tuya_device_id"] for s in source_sensors] == ["fake_tuya_device_eeff0011"]
 
     def test_move_sensor_readings_follow_via_sensor(self, app: FastAPI, client: TestClient) -> None:

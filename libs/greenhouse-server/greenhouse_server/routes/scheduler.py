@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
 from greenhouse_core.repository import IrrigationRepository
 from greenhouse_core.schemas import (
     HealthResponse,
+    SchedulerJobListResponse,
     SchedulerJobResponse,
     SchedulerStateResponse,
     SuccessResponse,
@@ -31,18 +32,18 @@ def health() -> HealthResponse:
     )
 
 
-@router.get("/scheduler/jobs", response_model=list[SchedulerJobResponse])
-def list_jobs() -> list[SchedulerJobResponse]:
+@router.get("/scheduler/jobs", response_model=SchedulerJobListResponse)
+def list_jobs() -> SchedulerJobListResponse:
     """List every background job registered with APScheduler.
 
     Returns:
-        One entry per job with its id, name, trigger description,
+        An object whose ``jobs`` array has one entry per job with its id, name, trigger description,
         `next_run_time` (null when the job is paused or the scheduler is not
         running — see `scheduler_running` on GET /health), and a `paused`
         flag that is true only for an explicitly paused job (`check_all`
         after POST /scheduler/pause, mirroring the persisted preference).
     """
-    return [SchedulerJobResponse.model_validate(j) for j in get_jobs()]
+    return SchedulerJobListResponse(jobs=[SchedulerJobResponse.model_validate(j) for j in get_jobs()])
 
 
 # ``:path`` so a job id containing "/" (the CLI percent-encodes it as one segment) still routes here.

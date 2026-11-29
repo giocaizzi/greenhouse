@@ -24,7 +24,7 @@ class TestSensorCRUD:
         assert resp.json()["name"] == "Soil Sensor"
 
         resp = client.get("/api/v1/clusters/1/sensors")
-        assert len(resp.json()) == 1
+        assert len(resp.json()["sensors"]) == 1
 
     def test_add_with_plant(self, client: TestClient) -> None:
         """Add with plant."""
@@ -54,7 +54,7 @@ class TestSensorCRUD:
         """List empty."""
         client.post("/api/v1/clusters", json={"name": "C1"})
         resp = client.get("/api/v1/clusters/1/sensors")
-        assert resp.json() == []
+        assert resp.json() == {"cluster_id": 1, "sensors": []}
 
     def test_get_by_id(self, client: TestClient) -> None:
         """Get by ID."""
@@ -143,7 +143,7 @@ class TestSensorCRUD:
         assert resp.status_code == HTTPStatus.OK
         assert resp.json()["success"] is True
 
-        assert client.get("/api/v1/clusters/1/sensors").json() == []
+        assert client.get("/api/v1/clusters/1/sensors").json()["sensors"] == []
         assert client.get("/api/v1/clusters/1/sensors/1").json()["archived_at"] is not None
 
     def test_delete_wrong_cluster_returns_404(self, client: TestClient) -> None:
@@ -315,7 +315,7 @@ class TestSensorLocalKeyMasking:
         masked = {"device_ip": self.MASK, "local_key": self.MASK}
         sid = created["id"]
         assert created["config"] == masked
-        assert client.get(f"/api/v1/clusters/{cid}/sensors").json()[0]["config"] == masked
+        assert client.get(f"/api/v1/clusters/{cid}/sensors").json()["sensors"][0]["config"] == masked
         assert client.get("/api/v1/sensors").json()["sensors"][0]["config"] == masked
         assert client.get(f"/api/v1/clusters/{cid}/detail").json()["sensors"][0]["config"] == masked
         resp = client.put(

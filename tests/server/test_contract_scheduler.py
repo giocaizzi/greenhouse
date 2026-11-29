@@ -215,7 +215,7 @@ def test_paused_flag_is_explicit_and_mirrors_preferences(p: Pipeline, *, running
     try:
 
         def paused_ids() -> list[str]:
-            return [j["id"] for j in p.call("GET", "/api/v1/scheduler/jobs")["response"] if j["paused"]]
+            return [j["id"] for j in p.call("GET", "/api/v1/scheduler/jobs")["response"]["jobs"] if j["paused"]]
 
         assert paused_ids() == []
         assert _prefs_paused(p) is False
@@ -607,4 +607,4 @@ def test_health_endpoint_reflects_scheduler_state(p: Pipeline) -> None:
     client = TestClient(p.app)
     stopped = client.get("/api/v1/health").json()
     assert stopped["scheduler_running"] is False
-    assert stopped["jobs"] == client.get("/api/v1/scheduler/jobs").json()
+    assert stopped["jobs"] == client.get("/api/v1/scheduler/jobs").json()["jobs"]

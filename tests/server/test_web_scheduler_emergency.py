@@ -38,7 +38,7 @@ def test_bulk_stop_all_stops_irrigators(seeded_client: TestClient) -> None:
 
 
 def _check_all_paused(client: TestClient) -> bool:
-    jobs = client.get("/api/v1/scheduler/jobs").json()
+    jobs = client.get("/api/v1/scheduler/jobs").json()["jobs"]
     paused: bool = next(j for j in jobs if j["id"] == "check_all")["paused"]
     return paused
 

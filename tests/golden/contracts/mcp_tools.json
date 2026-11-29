@@ -75,7 +75,7 @@
   {
    "name": "list_clusters",
    "title": "List clusters",
-   "description": "List all clusters\n\nList every cluster in the system.\n\nReturns:\n    All clusters, ordered by name.\n\n### Responses:\n\n**200**: Successful Response (Success Response)\nContent-Type: application/json\n\n**Example Response:**\n```json\n[\n  {\n    \"name\": \"Name\",\n    \"environment\": \"Environment\",\n    \"id\": 1,\n    \"created_at\": 1\n  }\n]\n```",
+   "description": "List all clusters\n\nList every cluster in the system.\n\nReturns:\n    An object whose ``clusters`` array holds every cluster, ordered by name.\n\n### Responses:\n\n**200**: Successful Response (Success Response)\nContent-Type: application/json\n\n**Example Response:**\n```json\n{\n  \"clusters\": [\n    {\n      \"name\": \"Name\",\n      \"environment\": \"Environment\",\n      \"id\": 1,\n      \"created_at\": 1\n    }\n  ]\n}\n```",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -466,7 +466,7 @@
   {
    "name": "list_plants",
    "title": "List plants in a cluster",
-   "description": "List Plants\n\nList every plant in a cluster.\n\nArgs:\n    cluster_id: ID of the cluster to enumerate.\n    include_archived: Also list archived plants (left out by default).\n\nReturns:\n    The cluster's plants (empty for an unknown cluster).\n\n### Responses:\n\n**200**: Successful Response (Success Response)\nContent-Type: application/json\n\n**Example Response:**\n```json\n[\n  {\n    \"species\": \"Species\",\n    \"id\": 1,\n    \"cluster_id\": 1\n  }\n]\n```",
+   "description": "List Plants\n\nList every plant in a cluster.\n\nArgs:\n    cluster_id: ID of the cluster to enumerate.\n    include_archived: Also list archived plants (left out by default).\n\nReturns:\n    An object with ``cluster_id`` and a ``plants`` array of the cluster's\n    plants (empty for an unknown cluster).\n\n### Responses:\n\n**200**: Successful Response (Success Response)\nContent-Type: application/json\n\n**Example Response:**\n```json\n{\n  \"cluster_id\": 1,\n  \"plants\": [\n    {\n      \"species\": \"Species\",\n      \"id\": 1,\n      \"cluster_id\": 1\n    }\n  ]\n}\n```",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1284,7 +1284,7 @@
   {
    "name": "list_sensors",
    "title": "List sensors in a cluster",
-   "description": "List Sensors\n\nList every sensor registered to a cluster.\n\nArgs:\n    cluster_id: ID of the cluster to enumerate.\n    include_archived: Also list archived sensors (left out by default).\n\nReturns:\n    The cluster's sensors (empty for an unknown cluster).\n\n### Responses:\n\n**200**: Successful Response (Success Response)\nContent-Type: application/json\n\n**Example Response:**\n```json\n[\n  {\n    \"tuya_device_id\": \"Tuya Device Id\",\n    \"name\": \"Name\",\n    \"type\": \"Type\",\n    \"id\": 1,\n    \"cluster_id\": 1\n  }\n]\n```",
+   "description": "List Sensors\n\nList every sensor registered to a cluster.\n\nArgs:\n    cluster_id: ID of the cluster to enumerate.\n    include_archived: Also list archived sensors (left out by default).\n\nReturns:\n    An object with ``cluster_id`` and a ``sensors`` array of the cluster's\n    sensors (empty for an unknown cluster).\n\n### Responses:\n\n**200**: Successful Response (Success Response)\nContent-Type: application/json\n\n**Example Response:**\n```json\n{\n  \"cluster_id\": 1,\n  \"sensors\": [\n    {\n      \"tuya_device_id\": \"Tuya Device Id\",\n      \"name\": \"Name\",\n      \"type\": \"Type\",\n      \"id\": 1,\n      \"cluster_id\": 1\n    }\n  ]\n}\n```",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2126,7 +2126,7 @@
   {
    "name": "list_jobs",
    "title": "List scheduler jobs",
-   "description": "List Jobs\n\nList every background job registered with APScheduler.\n\nReturns:\n    One entry per job with its id, name, trigger description,\n    `next_run_time` (null when the job is paused or the scheduler is not\n    running — see `scheduler_running` on GET /health), and a `paused`\n    flag that is true only for an explicitly paused job (`check_all`\n    after POST /scheduler/pause, mirroring the persisted preference).\n\n### Responses:\n\n**200**: Successful Response (Success Response)\nContent-Type: application/json\n\n**Example Response:**\n```json\n[\n  {\n    \"id\": \"Id\",\n    \"name\": \"Name\",\n    \"trigger\": \"Trigger\",\n    \"paused\": true,\n    \"core\": true\n  }\n]\n```",
+   "description": "List Jobs\n\nList every background job registered with APScheduler.\n\nReturns:\n    An object whose ``jobs`` array has one entry per job with its id, name, trigger description,\n    `next_run_time` (null when the job is paused or the scheduler is not\n    running — see `scheduler_running` on GET /health), and a `paused`\n    flag that is true only for an explicitly paused job (`check_all`\n    after POST /scheduler/pause, mirroring the persisted preference).\n\n### Responses:\n\n**200**: Successful Response (Success Response)\nContent-Type: application/json\n\n**Example Response:**\n```json\n{\n  \"jobs\": [\n    {\n      \"id\": \"Id\",\n      \"name\": \"Name\",\n      \"trigger\": \"Trigger\",\n      \"paused\": true,\n      \"core\": true\n    }\n  ]\n}\n```",
    "inputSchema": {
     "type": "object",
     "properties": {},

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query, status
 from greenhouse_core.models import Cluster
 from greenhouse_core.schemas import (
     ClusterDetailResponse,
+    ClusterListResponse,
     ClusterResponse,
     ConfigResponse,
     CreateClusterRequest,
@@ -41,14 +42,14 @@ def create_cluster(request: CreateClusterRequest, repo: RepoDep) -> Cluster | No
     return repo.get_cluster(cluster_id)
 
 
-@router.get("", response_model=list[ClusterResponse], summary="List all clusters")
-def list_clusters(repo: RepoDep) -> list[Cluster]:
+@router.get("", response_model=ClusterListResponse, summary="List all clusters")
+def list_clusters(repo: RepoDep) -> ClusterListResponse:
     """List every cluster in the system.
 
     Returns:
-        All clusters, ordered by name.
+        An object whose ``clusters`` array holds every cluster, ordered by name.
     """
-    return repo.list_clusters()
+    return ClusterListResponse(clusters=[ClusterResponse.model_validate(c) for c in repo.list_clusters()])
 
 
 @router.get("/{cluster_id}", response_model=ClusterResponse, summary="Get a cluster by ID")

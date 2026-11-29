@@ -108,7 +108,7 @@
      "clusters"
     ],
     "summary": "List all clusters",
-    "description": "List every cluster in the system.\n\nReturns:\n    All clusters, ordered by name.",
+    "description": "List every cluster in the system.\n\nReturns:\n    An object whose ``clusters`` array holds every cluster, ordered by name.",
     "operationId": "list_clusters",
     "responses": {
      "200": {
@@ -116,11 +116,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "items": {
-          "$ref": "#/components/schemas/ClusterResponse"
-         },
-         "type": "array",
-         "title": "Response List Clusters"
+         "$ref": "#/components/schemas/ClusterListResponse"
         }
        }
       }
@@ -567,7 +563,7 @@
      "plants"
     ],
     "summary": "List Plants",
-    "description": "List every plant in a cluster.\n\nArgs:\n    cluster_id: ID of the cluster to enumerate.\n    include_archived: Also list archived plants (left out by default).\n\nReturns:\n    The cluster's plants (empty for an unknown cluster).",
+    "description": "List every plant in a cluster.\n\nArgs:\n    cluster_id: ID of the cluster to enumerate.\n    include_archived: Also list archived plants (left out by default).\n\nReturns:\n    An object with ``cluster_id`` and a ``plants`` array of the cluster's\n    plants (empty for an unknown cluster).",
     "operationId": "list_plants",
     "security": [
      {
@@ -603,11 +599,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "type": "array",
-         "items": {
-          "$ref": "#/components/schemas/PlantResponse"
-         },
-         "title": "Response List Plants"
+         "$ref": "#/components/schemas/ClusterPlantListResponse"
         }
        }
       }
@@ -1614,7 +1606,7 @@
      "sensors"
     ],
     "summary": "List Sensors",
-    "description": "List every sensor registered to a cluster.\n\nArgs:\n    cluster_id: ID of the cluster to enumerate.\n    include_archived: Also list archived sensors (left out by default).\n\nReturns:\n    The cluster's sensors (empty for an unknown cluster).",
+    "description": "List every sensor registered to a cluster.\n\nArgs:\n    cluster_id: ID of the cluster to enumerate.\n    include_archived: Also list archived sensors (left out by default).\n\nReturns:\n    An object with ``cluster_id`` and a ``sensors`` array of the cluster's\n    sensors (empty for an unknown cluster).",
     "operationId": "list_sensors",
     "security": [
      {
@@ -1650,11 +1642,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "type": "array",
-         "items": {
-          "$ref": "#/components/schemas/SensorResponse"
-         },
-         "title": "Response List Sensors"
+         "$ref": "#/components/schemas/ClusterSensorListResponse"
         }
        }
       }
@@ -2800,7 +2788,7 @@
      "scheduler"
     ],
     "summary": "List Jobs",
-    "description": "List every background job registered with APScheduler.\n\nReturns:\n    One entry per job with its id, name, trigger description,\n    `next_run_time` (null when the job is paused or the scheduler is not\n    running — see `scheduler_running` on GET /health), and a `paused`\n    flag that is true only for an explicitly paused job (`check_all`\n    after POST /scheduler/pause, mirroring the persisted preference).",
+    "description": "List every background job registered with APScheduler.\n\nReturns:\n    An object whose ``jobs`` array has one entry per job with its id, name, trigger description,\n    `next_run_time` (null when the job is paused or the scheduler is not\n    running — see `scheduler_running` on GET /health), and a `paused`\n    flag that is true only for an explicitly paused job (`check_all`\n    after POST /scheduler/pause, mirroring the persisted preference).",
     "operationId": "list_jobs",
     "responses": {
      "200": {
@@ -2808,11 +2796,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "items": {
-          "$ref": "#/components/schemas/SchedulerJobResponse"
-         },
-         "type": "array",
-         "title": "Response List Jobs"
+         "$ref": "#/components/schemas/SchedulerJobListResponse"
         }
        }
       }
@@ -5238,6 +5222,45 @@
     "title": "ClusterInsightsResponse",
     "description": "Care insights for a cluster, with the next-irrigation forecast."
    },
+   "ClusterListResponse": {
+    "properties": {
+     "clusters": {
+      "items": {
+       "$ref": "#/components/schemas/ClusterResponse"
+      },
+      "type": "array",
+      "title": "Clusters"
+     }
+    },
+    "type": "object",
+    "required": [
+     "clusters"
+    ],
+    "title": "ClusterListResponse",
+    "description": "Every cluster, ordered by name."
+   },
+   "ClusterPlantListResponse": {
+    "properties": {
+     "cluster_id": {
+      "type": "integer",
+      "title": "Cluster Id"
+     },
+     "plants": {
+      "items": {
+       "$ref": "#/components/schemas/PlantResponse"
+      },
+      "type": "array",
+      "title": "Plants"
+     }
+    },
+    "type": "object",
+    "required": [
+     "cluster_id",
+     "plants"
+    ],
+    "title": "ClusterPlantListResponse",
+    "description": "A cluster's plants (empty for an unknown cluster); archived ones only on request."
+   },
    "ClusterResponse": {
     "properties": {
      "name": {
@@ -5277,6 +5300,28 @@
     ],
     "title": "ClusterResponse",
     "description": "A cluster as stored."
+   },
+   "ClusterSensorListResponse": {
+    "properties": {
+     "cluster_id": {
+      "type": "integer",
+      "title": "Cluster Id"
+     },
+     "sensors": {
+      "items": {
+       "$ref": "#/components/schemas/SensorResponse"
+      },
+      "type": "array",
+      "title": "Sensors"
+     }
+    },
+    "type": "object",
+    "required": [
+     "cluster_id",
+     "sensors"
+    ],
+    "title": "ClusterSensorListResponse",
+    "description": "A cluster's sensors (empty for an unknown cluster); archived ones only on request."
    },
    "ClusterStatusIrrigatorResponse": {
     "properties": {
@@ -7916,6 +7961,23 @@
     ],
     "title": "ResolvedConfigField",
     "description": "A single field's resolved value plus its provenance.\n\n``source`` is one of ``\"cluster\"`` (overridden at the cluster level),\n``\"global\"`` (inherited from the global defaults row) or ``\"default\"``\n(no value set at either level, falling back to a project-wide constant)."
+   },
+   "SchedulerJobListResponse": {
+    "properties": {
+     "jobs": {
+      "items": {
+       "$ref": "#/components/schemas/SchedulerJobResponse"
+      },
+      "type": "array",
+      "title": "Jobs"
+     }
+    },
+    "type": "object",
+    "required": [
+     "jobs"
+    ],
+    "title": "SchedulerJobListResponse",
+    "description": "Every job registered with the scheduler."
    },
    "SchedulerJobResponse": {
     "properties": {

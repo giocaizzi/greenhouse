@@ -28,7 +28,7 @@ class TestClusterCRUD:
 
         resp = client.get("/api/v1/clusters")
         assert resp.status_code == HTTPStatus.OK
-        assert len(resp.json()) == 1
+        assert len(resp.json()["clusters"]) == 1
 
     def test_create_with_all_fields(self, client: TestClient) -> None:
         """Create with all fields."""
@@ -52,7 +52,7 @@ class TestClusterCRUD:
         """List empty."""
         resp = client.get("/api/v1/clusters")
         assert resp.status_code == HTTPStatus.OK
-        assert resp.json() == []
+        assert resp.json() == {"clusters": []}
 
     def test_create_two_clusters(self, client: TestClient) -> None:
         """Create two clusters."""
@@ -60,7 +60,7 @@ class TestClusterCRUD:
         for name in names:
             client.post("/api/v1/clusters", json={"name": name})
         resp = client.get("/api/v1/clusters")
-        assert len(resp.json()) == len(names)
+        assert len(resp.json()["clusters"]) == len(names)
 
     def test_update_name_and_location(self, client: TestClient) -> None:
         """Update name and location."""

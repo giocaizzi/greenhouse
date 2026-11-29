@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 # reviewed behavior-change commits (`fix(drift|consistency): …`) or description-only doc-contract
 # commits (`docs(api): …`) that also regenerate the golden.
 PHASE0_MCP_TOOLS_SHA256 = (
-    "688a0ac27547f2778b844b95fe1adf80b9457ed64483b54be105ee7baf7f364d"  # gitleaks:allow — content hash, not a secret
+    "9b844404770211d918d02a87c7a8980d927608ebc1b25c811b3ca2880174772e"  # gitleaks:allow — content hash, not a secret
 )
 
 _TOKEN = TEST_MCP_TOKEN

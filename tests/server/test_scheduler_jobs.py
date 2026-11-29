@@ -26,11 +26,11 @@ DEFAULT_JOB_IDS = sorted(
 def _job_ids(client: TestClient) -> list[str]:
     resp = client.get("/api/v1/scheduler/jobs")
     assert resp.status_code == HTTPStatus.OK
-    return sorted(j["id"] for j in resp.json())
+    return sorted(j["id"] for j in resp.json()["jobs"])
 
 
 def _check_all(client: TestClient) -> dict[str, object]:
-    jobs = client.get("/api/v1/scheduler/jobs").json()
+    jobs = client.get("/api/v1/scheduler/jobs").json()["jobs"]
     matches = [j for j in jobs if j["id"] == CHECK_ALL_JOB_ID]
     assert len(matches) == 1, f"expected exactly one check_all, got {len(matches)}"
     check_all: dict[str, object] = matches[0]
@@ -80,7 +80,7 @@ class TestPausedFlagIsTruthful:
 
     def test_fresh_app_reports_no_job_paused(self, client: TestClient) -> None:
         """Fresh app reports no job paused."""
-        jobs = client.get("/api/v1/scheduler/jobs").json()
+        jobs = client.get("/api/v1/scheduler/jobs").json()["jobs"]
         assert jobs, "default jobs should be registered"
         assert all(j["paused"] is False for j in jobs), jobs
         # Scheduler is not running → nothing is scheduled to fire.
@@ -129,7 +129,7 @@ class TestRunningScheduler:
     @pytest.mark.usefixtures("running_scheduler")
     def test_running_jobs_have_next_run_time_and_are_not_paused(self, client: TestClient) -> None:
         """Running jobs have next run time and are not paused."""
-        jobs = client.get("/api/v1/scheduler/jobs").json()
+        jobs = client.get("/api/v1/scheduler/jobs").json()["jobs"]
         assert sorted(j["id"] for j in jobs) == DEFAULT_JOB_IDS
         assert all(j["paused"] is False and j["next_run_time"] for j in jobs), jobs
 

@@ -117,7 +117,7 @@
   "name": "list_clusters",
   "path": "/api/v1/clusters",
   "response_class": "JSONResponse",
-  "response_model": "list[ClusterResponse]",
+  "response_model": "ClusterListResponse",
   "status_code": null,
   "tags": [
    "clusters"
@@ -243,7 +243,7 @@
   "name": "list_plants",
   "path": "/api/v1/clusters/{cluster_id}/plants",
   "response_class": "JSONResponse",
-  "response_model": "list[PlantResponse]",
+  "response_model": "ClusterPlantListResponse",
   "status_code": null,
   "tags": [
    "plants"
@@ -567,7 +567,7 @@
   "name": "list_sensors",
   "path": "/api/v1/clusters/{cluster_id}/sensors",
   "response_class": "JSONResponse",
-  "response_model": "list[SensorResponse]",
+  "response_model": "ClusterSensorListResponse",
   "status_code": null,
   "tags": [
    "sensors"
@@ -981,7 +981,7 @@
   "name": "list_jobs",
   "path": "/api/v1/scheduler/jobs",
   "response_class": "JSONResponse",
-  "response_model": "list[SchedulerJobResponse]",
+  "response_model": "SchedulerJobListResponse",
   "status_code": null,
   "tags": [
    "scheduler"
