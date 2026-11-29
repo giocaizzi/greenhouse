@@ -8,8 +8,6 @@ from typing import TYPE_CHECKING, Any
 from greenhouse_core.constants import (
     CONFLICT_MIN_MOISTURE_SENSORS,
     CONFLICT_MIN_PROFILES,
-    DEFAULT_SOIL_MOISTURE_MAX,
-    DEFAULT_SOIL_MOISTURE_MIN,
     LEARNING_CHRONIC_MIN_RESPONSES,
     LEARNING_CONFLICT_DRY_MARGIN,
     LEARNING_CONFLICT_LOOKBACK_HOURS,
@@ -30,7 +28,7 @@ from greenhouse_core.learning.clock import light_month
 from greenhouse_core.learning.models import Alert, PlantProfile
 from greenhouse_core.learning.profiling import get_plant_profile
 from greenhouse_core.logic.cleaning import clean_readings, clean_readings_desc
-from greenhouse_core.logic.plant_needs import moisture_target_range
+from greenhouse_core.logic.plant_needs import cluster_band, moisture_target_range
 from greenhouse_core.plant_db import plant_care_data
 from greenhouse_core.utils import daytime_lux_readings, effective_light_threshold, seasonal_light_factor
 
@@ -199,10 +197,10 @@ def _latest_moisture_by_sensor(db: IrrigationRepository, sensors: list[Sensor]) 
 
 
 def _conflict_band(plant_care: Mapping[int, Mapping[str, Any]], plant_id: int | None) -> tuple[float, float]:
-    """The plant's moisture target band; the default band when the plant is unknown or its target unparsable."""
+    """The plant's moisture target band; the cluster's widest band for an unlinked sensor, as in the engine."""
     if plant_id and plant_id in plant_care:
         return moisture_target_range(plant_care[plant_id])
-    return DEFAULT_SOIL_MOISTURE_MIN, DEFAULT_SOIL_MOISTURE_MAX
+    return cluster_band(plant_care.values())
 
 
 def _split_dry_wet(

@@ -512,3 +512,8 @@ TUYA_SUBSCRIPTION_EXPIRED_TEXT = "subscription has expired"  # matched in the Cl
 # so a device gets at most one lookup per this interval: a broken device cannot turn every
 # health poll into a Cloud call, and steady state stays Cloud-free (invariant 8).
 LOCAL_KEY_REFRESH_INTERVAL_SECONDS = 3600  # 1 h
+
+# ── SQLite file database ─────────────────────────────────────────────────────
+# Request threads, scheduler jobs and the pump watcher each hold their own connection to the
+# one database file; a writer that finds it locked waits this long before "database is locked".
+SQLITE_BUSY_TIMEOUT_MS = 5000

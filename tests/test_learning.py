@@ -598,6 +598,33 @@ class TestIssueHeuristics:
         assert alert.severity == "critical"
         assert alert.data["projected_wet"] > OVER_WATER_LINE_PCT
 
+    def test_unlinked_sensor_is_judged_against_the_cluster_band(self) -> None:
+        """An unlinked probe gets the cluster's widest band, as in the engine (invariant 2), not 45-65.
+
+        The only plant is a Monstera (45-60): an unlinked probe at 62 is wet, and
+        watering the dry Monstera (20 %) would push it past the over-water line.
+        """
+        now = int(time.time())
+        unlinked = self.db.add_sensor(
+            cluster_id=self.cluster_id,
+            tuya_device_id=FAKE_DEVICE_ID_2,
+            name="Unlinked Sensor",
+            sensor_type="tuya.tr301z",
+            config={},
+        )
+        self._build_profile(self.sensor_id, self.irrigator_id, now - 7 * 86400)
+        self._build_profile(unlinked, self.irrigator_id, now - 7 * 86400)
+        self.db.add_sensor_reading(sensor_id=self.sensor_id, timestamp=now - 600, soil_moisture=20.0)
+        self.db.add_sensor_reading(sensor_id=unlinked, timestamp=now - 600, soil_moisture=62.0)
+        profiles = {self.sensor_id: self._profile(self.sensor_id), unlinked: self._profile(unlinked)}
+
+        alerts = detect_conflicts(self.db, self.learner.plant_db, self.cluster_id, profiles, self._care_map())
+
+        conflict = next(a for a in alerts if a.alert_type == "unresolvable_conflict")
+        assert conflict.data is not None
+        assert conflict.data["wet_sensor"] == "Unlinked Sensor"
+        assert "max 60%" in conflict.message
+
     def test_conflict_keys_on_the_latest_readings_not_the_oldest(self) -> None:
         """The dry/wet snapshot must average the *newest* samples in the window.
 

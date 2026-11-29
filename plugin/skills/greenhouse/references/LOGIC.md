@@ -201,7 +201,7 @@ While an irrigation is running, `PumpWatcherService` polls the IK10PW's DP 105 w
    - Irrigation-window gate (every run, emergencies and the fallback included; no-op without `IrrigationWindow` rows)
    - Terminal base decision → straight to vacation rationing. Otherwise:
    - Soil-moisture rule on the current readings (driest plant wins, per-plant bands, the band's source named in the dry messages) + conflict resolution; a deferred `water_warning` is noted after it
-   - Temperature / humidity / light / water-needs / 48h-trend adjustments (the light season is the month in the `timezone` preference)
+   - Temperature / humidity / light / water-needs / 48h-trend adjustments (the light season is the month in the `timezone` preference). The soil trend is judged per sensor (its older vs newer half) and the fastest-drying sensor sets the cluster's trend and delta, so a wet probe going silent is not a decline; a sensor counts only with at least `TREND_MIN_READINGS` (4) readings and a current newest soil reading (not older than `SENSOR_READING_STALE_SECONDS`: a stale sensor neither drives nor vetoes). The temperature trend stays pooled across every sensor's readings (air temperature is cluster-wide), sensors under `TREND_MIN_READINGS` included
    - Seasonal frequency multiplier on the interval
    - `no_action_needed` when no rule left a reason
    - Vacation rationing (final step for every path): when a vacation is active, append `vacation_active`; if the cluster's irrigator has reservoir + flow capacity, clamp/skip the run to fit the burn-down budget (`vacation_rationing` / `vacation_budget_exhausted`)

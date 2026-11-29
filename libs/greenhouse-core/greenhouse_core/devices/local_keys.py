@@ -63,13 +63,17 @@ class LocalKeyResolver:
         self._lock = threading.Lock()
 
     def resolve(self, device_id: str, config: object | None) -> str | None:
-        """The key to open ``device_id`` with: :meth:`known`, else one Cloud lookup (cached, persisted)."""
+        """The key to open ``device_id`` with: :meth:`known`, else one rate-limited Cloud lookup (cached, persisted).
+
+        A miss is not retried within ``LOCAL_KEY_REFRESH_INTERVAL_SECONDS``, so a device the Cloud does not
+        list costs one lookup per interval rather than one per local call (invariant 8).
+        """
         known = self.known(device_id, config)
         if known:
             return known
+        if not self._claim_lookup(device_id):  # a cold lookup spends the refresh budget too
+            return None
         key = self._lookup(device_id)
-        with self._lock:
-            self._last_lookup[device_id] = int(time.time())  # a cold lookup spends the refresh budget too
         if key:
             self._remember(device_id, key)
         return key
