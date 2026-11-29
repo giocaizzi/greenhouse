@@ -43,10 +43,11 @@ class ClusterSnapshot(TypedDict):
 class SyncService:
     """Orchestrates sensor data synchronization from the Tuya Cloud gateway.
 
-    The sync job is the **sole** Cloud writer of sensor readings. Every other
-    consumer (health monitor, irrigation pipeline) reads the persisted rows;
-    the only Cloud escape hatch here is :meth:`ensure_fresh_and_read`, which
-    forces a single targeted sync when a reading is too stale to actuate on.
+    The sync job is the **sole** routine Cloud writer of sensor readings. Every other
+    consumer (health monitor, irrigation pipeline) reads the persisted rows; the Cloud escape
+    hatches are :meth:`ensure_fresh_and_read`, which forces a single targeted sync when a
+    reading is too stale to actuate on, and the post-irrigation leak check's
+    :meth:`backfill_sensors`.
     """
 
     def __init__(
@@ -114,16 +115,27 @@ class SyncService:
             for s in sensors
             if (reading := latest[s.id]) is None or now - reading.timestamp > SENSOR_READING_STALE_SECONDS
         ]
-        if stale and self._gateway is not None:
-            for sensor in stale:
-                try:
-                    sync_single_sensor(self._repo, self._gateway, sensor, hours=FRESHNESS_SYNC_BACKFILL_HOURS)
-                except Exception:
-                    logger.debug("Freshness sync failed for sensor %s", sensor.name, exc_info=True)
-            # Flush so the freshly-synced rows are visible to the snapshot query.
-            self._repo.flush()
+        if stale:
+            self.backfill_sensors(stale, purpose="Freshness")
 
         return self._cluster_snapshot(sensors)
+
+    def backfill_sensors(self, sensors: "Sequence[Sensor]", *, purpose: str) -> None:
+        """One targeted Cloud sync per sensor (a device-log pull plus its one live read), then flush.
+
+        The two escape hatches from "the sync job is the only Cloud reader" use it: the pipeline's
+        freshness sync and the post-irrigation leak check (``purpose`` names it in the log).
+        Best-effort: a failed sensor is logged and skipped; without a gateway nothing is read.
+        """
+        if self._gateway is None:
+            return
+        for sensor in sensors:
+            try:
+                sync_single_sensor(self._repo, self._gateway, sensor, hours=FRESHNESS_SYNC_BACKFILL_HOURS)
+            except Exception:
+                logger.debug("%s sync failed for sensor %s", purpose, sensor.name, exc_info=True)
+        # Flush so the freshly-synced rows are visible to the queries that follow.
+        self._repo.flush()
 
     def _freshness_reading(self, sensor_id: int) -> "SensorReading | None":
         """The row that dates a sensor for the freshness check — its newest *soil* reading when it has one.

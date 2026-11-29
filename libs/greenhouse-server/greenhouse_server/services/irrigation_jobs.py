@@ -29,6 +29,7 @@ from greenhouse_core.models import ENTITY_CLUSTER, EVENT_ACTION_START, SOURCE_LE
 from greenhouse_core.repository import IrrigationRepository
 from greenhouse_server.services.jobs import job_session, read_session
 from greenhouse_server.services.leak import LeakDetectionService
+from greenhouse_server.services.sync import SyncService
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -104,12 +105,14 @@ def _run_leak_check(
     next startup. ``after_seconds`` is the observation window after the start
     (see :func:`leak_check_after_seconds`).
 
-    A check that could judge none of the cluster's sensors (their rows land in SQLite at sync
-    time, so a 30-min window is often still empty) is not done: it writes a
-    ``leak_check_inconclusive`` row and no marker, so a restart still re-arms it, and the first
-    run (not a ``retry``) schedules one retry after the next sensor sync.
+    Before judging, each of the cluster's sensors gets one targeted Cloud sync (its device log
+    plus one live read; :meth:`.SyncService.backfill_sensors`), since rows otherwise land only at
+    sync time. A check that could still judge none of them (no gateway, a Cloud error, a silent
+    sensor) is not done: it writes a ``leak_check_inconclusive`` row and no marker, so a restart
+    still re-arms it, and the first run (not a ``retry``) schedules one retry after the next
+    sensor sync.
     """
-    from greenhouse_server.scheduler import _app  # noqa: PLC0415 — circular; see the module docstring
+    from greenhouse_server.scheduler import _app, _get_cloud  # noqa: PLC0415 — circular; see the module docstring
 
     if _app is None:
         return
@@ -119,6 +122,10 @@ def _run_leak_check(
         if _leak_check_done(repo, cluster_id, started_at):
             logger.debug("Leak check for cluster %d start %d already done", cluster_id, started_at)
             return
+        # Sensor rows land at sync time: pull the window's readings from the Cloud first (invariant 8's exception).
+        SyncService(repo, None, _get_cloud()).backfill_sensors(
+            repo.get_sensors_in_cluster(cluster_id), purpose="Leak check"
+        )
         detector = LeakDetectionService(
             repo,
             _app.state.plant_db,
