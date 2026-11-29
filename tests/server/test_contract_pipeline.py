@@ -30,6 +30,7 @@ Contracts / invariants guarded here:
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -1276,6 +1277,31 @@ def test_manual_start_that_raises_answers_502(pipeline: Pipeline, monkeypatch: p
         {"detail": "adapter.start raised: cloud switch unreachable"},
     )
     assert pipeline.db_rows()["irrigation_events"] == []
+
+
+def test_start_that_raises_gets_a_best_effort_stop(pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The device may have accepted a start whose reply was lost: a stop follows, so no unrecorded run continues."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "start", _start_raises)
+    resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3})
+    assert resp.status_code == HTTPStatus.BAD_GATEWAY
+    assert ("stop", ids["irrigator_id"]) in pipeline.wiring.irrigator.calls
+
+
+def test_failed_best_effort_stop_never_masks_the_start_error(
+    pipeline: Pipeline, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A stop that raises too is logged; the answer still carries the start's own error."""
+    ids = pipeline.seed_cluster(soil=35.0)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "start", _start_raises)
+    monkeypatch.setattr(pipeline.wiring.irrigator, "stop", _boom)
+    with caplog.at_level(logging.WARNING, logger="greenhouse_server.services.irrigation"):
+        resp = pipeline.client.post(f"/api/v1/irrigators/{ids['irrigator_id']}/start", json={"minutes": 3})
+    assert (resp.status_code, resp.json()) == (
+        HTTPStatus.BAD_GATEWAY,
+        {"detail": "adapter.start raised: cloud switch unreachable"},
+    )
+    assert any("best-effort stop" in r.getMessage() for r in caplog.records)
 
 
 def _boom(*_args: object, **_kwargs: object) -> NoReturn:

@@ -64,12 +64,18 @@ def start_device(adapter: "AbstractIrrigatorAdapter", irrigator: "Irrigator", mi
     """``adapter.start``, where a raised error (a transport failure the adapters let propagate) is a failed start.
 
     Both front doors then handle it like a refused start: the pipeline records ``attempted`` and
-    raises ``actuation_failed`` (invariant 12), a manual start answers 502.
+    raises ``actuation_failed`` (invariant 12), a manual start answers 502. The device may still
+    have accepted the command (a lost reply), so a best-effort stop follows; its own failure is
+    only logged and never replaces the start's error.
     """
     try:
         return adapter.start(irrigator, minutes)
     except Exception as exc:  # a transport error: the failed start's message, logged with its traceback
         logger.warning("adapter.start raised for irrigator %d", irrigator.id, exc_info=True)
+        try:
+            adapter.stop(irrigator)
+        except Exception:  # best effort: the start's error is the one reported
+            logger.warning("best-effort stop after a raised start failed for irrigator %d", irrigator.id, exc_info=True)
         return False, f"adapter.start raised: {exc}"
 
 
