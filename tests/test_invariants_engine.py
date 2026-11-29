@@ -161,6 +161,31 @@ def test_inv2_stress_rule_keys_on_the_driest_plant(env: IrrigationRepository) ->
     assert (decision.action, decision.duration_minutes) == (Action.IRRIGATE, constants_mod.STRESS_DURATION_MINUTES)
 
 
+def test_inv2_a_silent_wet_sensor_does_not_fake_a_steep_decline(env: IrrigationRepository) -> None:
+    """The soil trend is judged per sensor: a wet probe going silent is not a decline.
+
+    Probe Z read 80 % until 36 h ago and then stopped (stale, so out of "current");
+    the Monstera probe reads a steady 38 %. Pooled into one series, the old wet
+    readings fill the first half and fake a steep decline, and 38 % (under the
+    steep-decline threshold 40) turned that into a WATER_STRESS emergency. Each
+    probe on its own is flat, so the trend is stable and no stress fires.
+    """
+    cid, _, (dry,) = _cluster(env, soils=(38.0,))
+    wet = env.add_sensor(
+        cluster_id=cid, tuya_device_id="fake_tuya_sensor_inv0099", name="Soil Z", sensor_type="tuya.tr301z", config={}
+    )
+    for hours_ago in range(47, 35, -1):
+        env.add_sensor_reading(sensor_id=wet, timestamp=FROZEN_TS - hours_ago * HOUR, soil_moisture=80.0)
+    for hours_ago in range(47, 0, -1):
+        env.add_sensor_reading(sensor_id=dry, timestamp=FROZEN_TS - hours_ago * HOUR, soil_moisture=38.0)
+
+    decision = _decided(_logic(env).decide_for_cluster(cid))
+
+    assert (decision.trends.soil_moisture_trend, decision.trends.soil_moisture_delta) == ("stable", 0.0)
+    assert decision.stress_indicators.water_stress is None
+    assert TriggerCode.WATER_STRESS not in _codes(decision)
+
+
 # ── #3 6h cooldown; only action == "start" counts ────────────────────────────
 
 
