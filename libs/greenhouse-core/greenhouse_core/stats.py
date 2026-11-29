@@ -7,6 +7,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING, TypedDict
 
 from greenhouse_core.constants import SECONDS_PER_DAY
+from greenhouse_core.models import EVENT_ACTION_START
 from greenhouse_core.repository import IrrigationRepository  # noqa: TC001 — pinned in golden imports.json
 
 if TYPE_CHECKING:
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
 
 
 class IrrigationRecord(TypedDict):
-    """One in-window event that actually ran water (``duration_minutes`` set)."""
+    """One in-window ``start`` event that actually ran water (``duration_minutes`` set)."""
 
     timestamp: int
     duration_minutes: int
@@ -61,7 +62,7 @@ def _count_event(stats: IrrigationStats, event: IrrigationEvent, irrigator_name:
     stats["events_by_type"][event.action] += 1
     stats["events_by_trigger"][event.triggered_by] += 1
 
-    if event.duration_minutes:
+    if event.action == EVENT_ACTION_START and event.duration_minutes:  # an ``attempted`` start ran no water
         stats["total_duration_minutes"] += event.duration_minutes
         stats["irrigations"].append(
             {
