@@ -67,7 +67,9 @@ def test_moisture_target_range_equals_inline_expression(
     assert _same(moisture_target_range(care), expected)
     assert _same(moisture_target_range(MappingProxyType(care)), expected)
     assert _same(_conflict_band({7: care}, 7), expected)
-    assert _conflict_band({}, 7) == _conflict_band({7: care}, None) == (45.0, 65.0)
+    # An unlinked sensor gets the cluster's widest band (here the one plant's), as in the engine.
+    assert _same(_conflict_band({7: care}, None), expected)
+    assert _conflict_band({}, 7) == _conflict_band({}, None) == (45.0, 65.0)
 
 
 def test_missing_target_falls_back_to_default_band() -> None:
