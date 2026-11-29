@@ -219,4 +219,3 @@ def _offline(now: int, error: object) -> DeviceHealthState:
 
 
 __all__ = ["IK10PW_ALARM_DP", "IK10PW_PROFILE", "IK10PWAdapter", "alarm_indicates_no_water"]
-
