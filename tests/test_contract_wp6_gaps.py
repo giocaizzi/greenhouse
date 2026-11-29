@@ -289,13 +289,14 @@ def test_detect_conflicts_needs_two_sensors_with_moisture_and_then_skips_every_c
     assert repo.calls == [(1, 6), (2, 6)]
 
 
-def test_detect_conflicts_skips_sensor_without_recent_moisture_and_defaults_unknown_bands() -> None:
-    """Sensors without moisture are skipped and unknown or half-parsed targets use the default band."""
-    # S1: no plant → default band 45-65, dry at 30. S2: target "55-x" fails on the max →
-    # BOTH bounds stay 45/65 (tuple assignment never happens), wet at 71. S3: no moisture.
+def test_detect_conflicts_skips_sensor_without_recent_moisture_and_defaults_half_parsed_bands() -> None:
+    """Sensors without moisture are skipped and half-parsed targets use the default band."""
+    # S1: no plant → the cluster's widest band (45-65 and 50-60 give 45-65), dry at 30. S2: target
+    # "55-x" fails on the max → BOTH bounds stay 45/65 (tuple assignment never happens), wet
+    # at 71. S3: no moisture.
     sensors = [_sensor(1), _sensor(2, plant_id=2), _sensor(3, plant_id=3)]
     readings = {(1, 6): _soil(30.0), (2, 6): _soil(71.0), (3, 6): [_row(1000, humidity=40.0)]}
-    plant_care = {2: {"soil_moisture_target": "55-x"}, 3: {"soil_moisture_target": "10-20"}}
+    plant_care = {2: {"soil_moisture_target": "55-x"}, 3: {"soil_moisture_target": "50-60"}}
     repo = _LearningRepo(sensors, [_plant(2), _plant(3)], readings)
     profiles = {1: _profile(1), 2: _profile(2), 3: _profile(3)}
     alerts = detect_conflicts(_as_repo(repo), _plant_db({}), 1, profiles, plant_care)
