@@ -185,7 +185,8 @@ class AuditMixin(RepositoryBase):
 
         Increments occurrence_count and updates last_seen_at when an open or
         acknowledged alert with the same key already exists. A resolved alert
-        with the same key is reopened.
+        with the same key is reopened unacknowledged, re-homed to the given
+        cluster / plant / entity.
         """
         now = options.get("seen_at") or int(time.time())
         severity = options.get("severity", "info")
@@ -197,8 +198,7 @@ class AuditMixin(RepositoryBase):
             existing.message = message
             existing.title = title
             if existing.status == "resolved":
-                existing.status = "open"
-                existing.resolved_at = None
+                _reopen(existing, options)
             self.session.flush()
             return existing
         alert = Alert(
@@ -343,3 +343,22 @@ class AuditMixin(RepositoryBase):
     def count_open_alerts(self) -> int:
         """Total open alerts (powers the top-bar bell badge)."""
         return self.session.scalar(select(func.count()).select_from(Alert).where(Alert.status == "open")) or 0
+
+
+def _reopen(alert: Alert, options: AlertOptions) -> None:
+    """Reopen a resolved alert unacknowledged, re-homed to the entity it is raised for now.
+
+    A plant alert is keyed without its cluster, and ``move_plant`` re-homes only unresolved
+    alerts, so a resolved one raised again after the move must take the new cluster here.
+    """
+    alert.status = "open"
+    alert.resolved_at = None
+    alert.acknowledged_at = None
+    if "entity_type" in options:
+        alert.entity_type = options["entity_type"]
+    if "entity_id" in options:
+        alert.entity_id = options["entity_id"]
+    if "cluster_id" in options:
+        alert.cluster_id = options["cluster_id"]
+    if "plant_id" in options:
+        alert.plant_id = options["plant_id"]

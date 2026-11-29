@@ -244,6 +244,17 @@ class TestIK10PWReadHealth:
         assert state.alarms == frozenset()
         assert "no route" in state.raw["error"]
 
+    def test_error_dict_marks_offline(self, gateway: DeviceGateway, adapter: IK10PWAdapter) -> None:
+        """An unreachable device answers with an error dict (no exception) and still reads offline."""
+        fake_local = MagicMock()
+        fake_local.status.return_value = {"Error": "Network Error: Device Unreachable", "Err": "905", "Payload": None}
+        with patch.object(gateway, "open_local", return_value=fake_local):
+            state = adapter.read_health(_make_irrigator())
+
+        assert state.offline is True
+        assert state.alarms == frozenset()
+        assert state.raw == {"error": "local read failed: Network Error: Device Unreachable"}
+
 
 class TestRegistry:
     """Smoke checks: the registry yields the expected concrete adapters."""
