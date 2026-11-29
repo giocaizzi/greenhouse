@@ -211,11 +211,12 @@ class IK10PWAdapter(TuyaIrrigatorAdapter):
         )
 
 
-__all__ = ["IK10PW_ALARM_DP", "IK10PW_PROFILE", "IK10PWAdapter", "alarm_indicates_no_water"]
-
-
 def _offline(now: int, error: object) -> DeviceHealthState:
     """The health state of a failed local read: offline, no alarms, the error kept for the watcher."""
     return DeviceHealthState(
         observed_at=now, offline=True, alarms=frozenset(), raw={"error": f"local read failed: {error}"}
     )
+
+
+__all__ = ["IK10PW_ALARM_DP", "IK10PW_PROFILE", "IK10PWAdapter", "alarm_indicates_no_water"]
+
