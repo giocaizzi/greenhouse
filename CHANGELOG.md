@@ -4,6 +4,20 @@ All notable changes to this project are tracked here. Managed automatically by
 [release-please](https://github.com/googleapis/release-please) from
 [Conventional Commits](https://www.conventionalcommits.org/) — do not hand-edit.
 
+## [9.0.0](https://github.com/giocaizzi/greenhouse/compare/v8.1.0...v9.0.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **server:** leak check, decision rows, heatmap timezone and a health-gated manual start ([#254](https://github.com/giocaizzi/greenhouse/issues/254))
+
+### Fixed
+
+* **cli:** handle non-finite numbers and write the token file privately ([#252](https://github.com/giocaizzi/greenhouse/issues/252)) ([e23931b](https://github.com/giocaizzi/greenhouse/commit/e23931bf71ccabc9b0dcc761c97db815a281f9f6))
+* core device, alert, local-key, stats and SQLite locking bugs ([#253](https://github.com/giocaizzi/greenhouse/issues/253)) ([ad18d81](https://github.com/giocaizzi/greenhouse/commit/ad18d81c95ea8598737082e9c7cf84c4dd90c0cf))
+* **engine:** judge the soil trend per sensor, fastest-drying drives ([#255](https://github.com/giocaizzi/greenhouse/issues/255)) ([6e3b49c](https://github.com/giocaizzi/greenhouse/commit/6e3b49c63d00eb6bcf01170d773f0158a9d55583))
+* **server:** leak check, decision rows, heatmap timezone and a health-gated manual start ([#254](https://github.com/giocaizzi/greenhouse/issues/254)) ([3003219](https://github.com/giocaizzi/greenhouse/commit/30032199c9406dd4a55767a78d64c73da11cd77d))
+
 ## [8.1.0](https://github.com/giocaizzi/greenhouse/compare/v8.0.0...v8.1.0) (2026-11-29)
 
 
