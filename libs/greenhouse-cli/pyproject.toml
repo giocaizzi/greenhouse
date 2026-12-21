@@ -9,7 +9,7 @@ dependencies = [
     "rich>=15.0.0",
     "textual>=3.0",
     "textual-plotext>=1.0",
-    "typer>=0.29.2",
+    "typer>=0.29.4",
 ]
 
 [project.scripts]
